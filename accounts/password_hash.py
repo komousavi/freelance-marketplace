@@ -4,15 +4,10 @@ import bcrypt
 
 def hash_password(user_password: str) -> str:
     """
-رمز عبور را با استفاده از الگوریتم 
-`bcrypt` 
-هش می‌کند.
-پیشوند هش را از
-`$2b$`
-به
-`$2a$` تغییر می‌دهد
-تا با `pgcrypto` در `PostgreSQL` سازگار باشد.
-"""
+    Hash a password using bcrypt.
+    Convert the bcrypt prefix from $2b$ to $2a$
+    for compatibility with PostgreSQL pgcrypto.
+    """
 
     password_bytes = user_password.encode("utf-8")
 
@@ -23,20 +18,29 @@ def hash_password(user_password: str) -> str:
 
     if hashed_password.startswith("$2b$"):
         hashed_password = "$2a$" + hashed_password[4:]
-    """
-    از اندیس 4 به بعد را برمیدارد. 
-    `postgreSQL` قادر به تطبیق هش های ایجاد شده نبود.
-    
-    """
+
     return hashed_password
 
 
-def verify_password(user_password: str, saved_password_hash: str) -> bool:
+def verify_password(
+    user_password: str,
+    saved_password_hash: str
+) -> bool:
     """
-    بررسی رمز عبور با استفاده از یک هش ذخیره‌شده‌ی `bcrypt`
+    Verify a password against a previously stored bcrypt hash.
     """
 
-    password_bytes = user_password.encode("utf-8")
-    hash_bytes = saved_password_hash.encode("ascii")
+    if not isinstance(user_password, str):
+        return False
 
-    return bcrypt.checkpw(password_bytes, hash_bytes)
+    if not isinstance(saved_password_hash, str):
+        return False
+
+    try:
+        password_bytes = user_password.encode("utf-8")
+        hash_bytes = saved_password_hash.encode("ascii")
+
+        return bcrypt.checkpw(password_bytes, hash_bytes)
+
+    except (ValueError, TypeError, UnicodeEncodeError):
+        return False

@@ -37,14 +37,19 @@ class RegisterView(APIView):
         try:
             with transaction.atomic():
 
-                # Check username and email uniqueness
-                if User.objects.filter(username__iexact=data["username"]).exists():
+                # Check username uniqueness
+                if User.objects.filter(
+                    username__iexact=data["username"]
+                ).exists():
                     return Response(
                         {"username": "This username is already taken."},
                         status=status.HTTP_409_CONFLICT
                     )
 
-                if User.objects.filter(email__iexact=data["email"]).exists():
+                # Check email uniqueness
+                if User.objects.filter(
+                    email__iexact=data["email"]
+                ).exists():
                     return Response(
                         {"email": "This email is already registered."},
                         status=status.HTTP_409_CONFLICT
@@ -57,12 +62,19 @@ class RegisterView(APIView):
                     )
                 except Role.DoesNotExist:
                     return Response(
-                        {"role": "Selected role does not exist in the database."},
+                        {
+                            "role": (
+                                "Selected role does not exist "
+                                "in the database."
+                            )
+                        },
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
                 # Hash password
                 password_hash = hash_password(data["password"])
+
+                current_time = timezone.now()
 
                 # Create user
                 user = User.objects.create(
@@ -72,9 +84,9 @@ class RegisterView(APIView):
                     password_hash=password_hash,
                     first_name=data["first_name"],
                     last_name=data["last_name"],
-                    created_at=timezone.now(),
+                    created_at=current_time,
                     account_status="Active",
-                    last_updated_at=timezone.now()
+                    last_updated_at=current_time
                 )
 
                 # Assign role to user
@@ -121,58 +133,71 @@ class LoginView(APIView):
     def post(self, request):
         return self.login(request)
 
-
     def login(self, request):
 
         username = request.data.get("username")
         password = request.data.get("password")
 
-        if not username or not password:
+        if (
+            not isinstance(username, str)
+            or not isinstance(password, str)
+            or not username.strip()
+            or not password
+        ):
             return Response(
                 {"detail": "Username and password are required."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        user = self.get_user(username)
+        username = username.strip()
 
-        if user is not None:
-            cache_identity = f"user:{user[0]}"
-        else:
-            normalized_identity = username.strip().lower()
+        # Generate a normalized identity for rate limiting
+        normalized_identity = username.lower()
 
-            identity_hash = sha256(
-                normalized_identity.encode()
-            ).hexdigest()
+        identity_hash = sha256(
+            normalized_identity.encode("utf-8")
+        ).hexdigest()
 
-            cache_identity = f"unknown:{identity_hash}"
+        cache_identity = f"login:{identity_hash}"
 
         attempts_key = f"login_attempts:{cache_identity}"
         lock_key = f"login_lock:{cache_identity}"
 
+        # Check whether the user is locked
         if cache.get(lock_key):
             return Response(
                 {
-                    "detail": "Too many failed attempts. Try again in 5 minutes."
+                    "detail": (
+                        "Too many failed attempts. "
+                        "Try again in 5 minutes."
+                    )
                 },
                 status=status.HTTP_429_TOO_MANY_REQUESTS
             )
+
+        user = self.get_user(username)
 
         authenticated_user = self.authenticate(user, password)
 
         if authenticated_user is None:
 
+            # Increase failed login attempts
             if not cache.add(attempts_key, 1, timeout=300):
                 attempts = cache.incr(attempts_key)
             else:
                 attempts = 1
 
+            # Lock login attempts after five failures
             if attempts >= 5:
                 cache.set(lock_key, True, timeout=300)
                 cache.delete(attempts_key)
 
                 return Response(
                     {
-                        "detail": "Too many failed attempts. Try again in 5 minutes."
+                        "detail": (
+                            "Too many failed attempts. "
+                            "Try again in 5 minutes."
+                        )
                     },
                     status=status.HTTP_429_TOO_MANY_REQUESTS
                 )
@@ -182,13 +207,13 @@ class LoginView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
+        # Clear failed attempts after successful login
         cache.delete(attempts_key)
 
         return Response(
             authenticated_user,
             status=status.HTTP_200_OK
         )
-
 
     def get_user(self, username):
 

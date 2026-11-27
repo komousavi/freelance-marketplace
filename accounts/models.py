@@ -21,7 +21,7 @@ class User(models.Model):
 
 class Role(models.Model):
     role_id = models.AutoField(primary_key=True)
-    role_name = models.CharField(max_length=50, unique=True)
+    role_name = models.CharField(max_length=30, unique=True)
 
     class Meta:
         db_table = 'roles'
@@ -74,7 +74,7 @@ class ClientProfile(models.Model):
     )
 
     company_name = models.CharField(
-        max_length=255,
+        max_length=100,
         null=True,
         blank=True
     )
@@ -100,9 +100,20 @@ class FreelancerProfile(models.Model):
 
     certificates = models.TextField(null=True, blank=True)
     bio = models.TextField(null=True, blank=True)
-    location = models.CharField(max_length=255, null=True, blank=True)
+
+    location = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
     education = models.TextField(null=True, blank=True)
-    headline = models.CharField(max_length=255, null=True, blank=True)
+
+    headline = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True
+    )
 
     class Meta:
         db_table = 'freelancer_profile'

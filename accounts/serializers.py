@@ -10,26 +10,47 @@ from accounts.validators import (
 
 class RegisterSerializer(serializers.Serializer):
 
-    first_name = serializers.CharField(max_length=100)
-    last_name = serializers.CharField(max_length=100)
+    first_name = serializers.CharField(
+        max_length=100,
+        trim_whitespace=True
+    )
+
+    last_name = serializers.CharField(
+        max_length=100,
+        trim_whitespace=True
+    )
 
     username = serializers.CharField(
         max_length=50,
+        trim_whitespace=True,
         validators=[validate_username]
     )
 
-    email = serializers.EmailField(max_length=255)
+    email = serializers.EmailField(
+        max_length=255,
+        trim_whitespace=True
+    )
 
-    phonenumber = serializers.CharField(max_length=20)
+    phonenumber = serializers.CharField(
+        max_length=20,
+        trim_whitespace=True
+    )
 
     password = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         validators=[validate_password_value]
     )
 
-    confirm_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False
+    )
 
-    role = serializers.CharField(validators=[validate_role])
+    role = serializers.CharField(
+        trim_whitespace=True,
+        validators=[validate_role]
+    )
 
     def validate(self, attrs):
 
