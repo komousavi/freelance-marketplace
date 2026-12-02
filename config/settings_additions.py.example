@@ -1,0 +1,6 @@
+# Add to INSTALLED_APPS in the existing settings.py:
+"marketplace",
+
+# Add to settings.py for local password-reset email output:
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = "noreply@freelance-marketplace.local"
