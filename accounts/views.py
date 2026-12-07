@@ -18,6 +18,7 @@ from accounts.models import (
 
 from accounts.serializers import RegisterSerializer
 from accounts.password_hash import hash_password, verify_password
+from accounts.permissions import IsMarketplaceAuthenticated
 from rest_framework.permissions import AllowAny
 
 class RegisterView(APIView):
@@ -131,7 +132,11 @@ class RegisterView(APIView):
             )
 
 
+
 class LoginView(APIView):
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     def post(self, request):
         return self.login(request)
@@ -179,18 +184,15 @@ class LoginView(APIView):
             )
 
         user = self.get_user(username)
-
         authenticated_user = self.authenticate(user, password)
 
         if authenticated_user is None:
 
-            # Increase failed login attempts
             if not cache.add(attempts_key, 1, timeout=300):
                 attempts = cache.incr(attempts_key)
             else:
                 attempts = 1
 
-            # Lock login attempts after five failures
             if attempts >= 5:
                 cache.set(lock_key, True, timeout=300)
                 cache.delete(attempts_key)
@@ -213,6 +215,15 @@ class LoginView(APIView):
         # Clear failed attempts after successful login
         cache.delete(attempts_key)
 
+        # Create a new session after successful authentication
+        request.session.flush()
+
+        request.session["marketplace_user_id"] = authenticated_user["user_id"]
+
+        request.session["marketplace_password_version"] = sha256(
+            user[3].encode("utf-8")
+        ).hexdigest()
+
         return Response(
             authenticated_user,
             status=status.HTTP_200_OK
@@ -223,7 +234,7 @@ class LoginView(APIView):
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT user_id, username, email, password_hash
+                SELECT user_id, username, email, password_hash, account_status
                 FROM users
                 WHERE LOWER(username) = LOWER(%s)
                 """,
@@ -237,7 +248,11 @@ class LoginView(APIView):
         if user is None:
             return None
 
-        user_id, username, email, saved_password_hash = user
+        user_id, username, email, saved_password_hash, account_status = user
+
+        # Only active accounts can log in
+        if account_status != "Active":
+            return None
 
         if verify_password(password, saved_password_hash):
             return {

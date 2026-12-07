@@ -1,5 +1,6 @@
 from django.test import SimpleTestCase
 from django.core.cache import cache
+from django.contrib.sessions.middleware import SessionMiddleware
 
 from rest_framework.test import APIRequestFactory
 from rest_framework import status
@@ -146,6 +147,9 @@ class LoginViewTests(SimpleTestCase):
             format="json"
         )
 
+        middleware = SessionMiddleware(lambda request: None)
+        middleware.process_request(request)
+
         view = LoginView.as_view()
 
         return view(request)
@@ -157,7 +161,8 @@ class LoginViewTests(SimpleTestCase):
             1,
             "Sara123",
             "sara@example.com",
-            saved_password_hash
+            saved_password_hash,
+            "Active"
         )
 
         with self.settings(
@@ -191,7 +196,8 @@ class LoginViewTests(SimpleTestCase):
             1,
             "Sara123",
             "sara@example.com",
-            saved_password_hash
+            saved_password_hash,
+            "Active"
         )
 
         from unittest.mock import patch
@@ -218,7 +224,8 @@ class LoginViewTests(SimpleTestCase):
             1,
             "Sara123",
             "sara@example.com",
-            saved_password_hash
+            saved_password_hash,
+            "Active"
         )
 
         from unittest.mock import patch
