@@ -75,6 +75,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 
+
 # Database
 DATABASES = {
     "default": {
@@ -84,8 +85,13 @@ DATABASES = {
         "PASSWORD": os.environ.get("DB_PASSWORD"),
         "HOST": "localhost",
         "PORT": "5432",
+
+        "TEST": {
+            "TEMPLATE": "freelance_test_template",
+        },
     }
 }
+
 
 
 # Password validation
