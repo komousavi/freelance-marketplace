@@ -1,3 +1,4 @@
+
 from django.urls import path
 
 from marketplace.views import (
@@ -14,16 +15,130 @@ from marketplace.views import (
     WithdrawProposalView,
 )
 
+from marketplace.workspace_views import (
+    ProjectMessagesView,
+    MarkProjectMessagesReadView,
+    ProjectSubmissionsView,
+    SubmissionDecisionView,
+    ProjectReviewsView,
+)
+
+
 urlpatterns = [
-    path("categories/", CategoryListView.as_view(), name="category-list"),
-    path("skills/", SkillListView.as_view(), name="skill-list"),
-    path("projects/", ProjectListCreateView.as_view(), name="project-list-create"),
-    path("projects/mine/", MyProjectsView.as_view(), name="my-projects"),
-    path("projects/<int:project_id>/", ProjectDetailView.as_view(), name="project-detail"),
-    path("projects/<int:project_id>/publish/", PublishProjectView.as_view(), name="project-publish"),
-    path("projects/<int:project_id>/proposals/", SubmitProposalView.as_view(), name="submit-proposal"),
-    path("proposals/mine/", MyProposalsView.as_view(), name="my-proposals"),
-    path("proposals/<int:proposal_id>/withdraw/", WithdrawProposalView.as_view(), name="withdraw-proposal"),
-    path("proposals/<int:proposal_id>/decision/", DecideProposalView.as_view(), name="decide-proposal"),
-    path("profile/", UserProfileView.as_view(), name="user-profile"),
+
+    # =================================================
+    # EXISTING ENDPOINTS
+    # =================================================
+
+    path(
+        "categories/",
+        CategoryListView.as_view(),
+        name="category-list",
+    ),
+
+    path(
+        "skills/",
+        SkillListView.as_view(),
+        name="skill-list",
+    ),
+
+    path(
+        "projects/",
+        ProjectListCreateView.as_view(),
+        name="project-list-create",
+    ),
+
+    path(
+        "projects/mine/",
+        MyProjectsView.as_view(),
+        name="my-projects",
+    ),
+
+    path(
+        "projects/<int:project_id>/",
+        ProjectDetailView.as_view(),
+        name="project-detail",
+    ),
+
+    path(
+        "projects/<int:project_id>/publish/",
+        PublishProjectView.as_view(),
+        name="project-publish",
+    ),
+
+    path(
+        "projects/<int:project_id>/proposals/",
+        SubmitProposalView.as_view(),
+        name="submit-proposal",
+    ),
+
+    path(
+        "proposals/mine/",
+        MyProposalsView.as_view(),
+        name="my-proposals",
+    ),
+
+    path(
+        "proposals/<int:proposal_id>/withdraw/",
+        WithdrawProposalView.as_view(),
+        name="withdraw-proposal",
+    ),
+
+    path(
+        "proposals/<int:proposal_id>/decision/",
+        DecideProposalView.as_view(),
+        name="decide-proposal",
+    ),
+
+    path(
+        "profile/",
+        UserProfileView.as_view(),
+        name="user-profile",
+    ),
+
+
+    # =================================================
+    # 1. MESSAGES
+    # =================================================
+
+    path(
+        "projects/<int:project_id>/messages/",
+        ProjectMessagesView.as_view(),
+        name="project-messages",
+    ),
+
+    path(
+        "projects/<int:project_id>/messages/read/",
+        MarkProjectMessagesReadView.as_view(),
+        name="mark-project-messages-read",
+    ),
+
+
+    # =================================================
+    # 2. SUBMISSIONS
+    # =================================================
+
+    path(
+        "projects/<int:project_id>/submissions/",
+        ProjectSubmissionsView.as_view(),
+        name="project-submissions",
+    ),
+
+    path(
+        "submissions/<int:submission_id>/decision/",
+        SubmissionDecisionView.as_view(),
+        name="submission-decision",
+    ),
+
+
+    # =================================================
+    # 3. REVIEWS
+    # =================================================
+
+    path(
+        "projects/<int:project_id>/reviews/",
+        ProjectReviewsView.as_view(),
+        name="project-reviews",
+    ),
+
 ]
