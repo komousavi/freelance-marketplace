@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:freelance_marketplace/screens/project_details_screen.dart';
+import '../models/project.dart';
 
 class ProjectItem extends StatelessWidget {
-  final Map<String, String> project;
+  final Project project;
 
   const ProjectItem({super.key, required this.project});
 
@@ -11,10 +12,10 @@ class ProjectItem extends StatelessWidget {
   String formatRelativeDate(String dateString) {
     final date = DateTime.parse(dateString);
     final difference = DateTime.now().difference(date);
+
     if (difference.isNegative) {
       return 'به‌زودی';
-    }
-    if (difference.inMinutes < 1) {
+    } else if (difference.inMinutes < 1) {
       return 'لحظاتی پیش';
     } else if (difference.inHours < 1) {
       return '${difference.inMinutes} دقیقه پیش';
@@ -25,8 +26,37 @@ class ProjectItem extends StatelessWidget {
     }
   }
 
+  String get budget {
+    if (project.budgetMin == null && project.budgetMax == null) {
+      return 'توافقی';
+    }
+
+    if (project.budgetMin != null && project.budgetMax != null) {
+      return '${project.budgetMin!.toStringAsFixed(0)} تا ${project.budgetMax!.toStringAsFixed(0)}';
+    }
+
+    if (project.budgetMin != null) {
+      return 'از ${project.budgetMin!.toStringAsFixed(0)}';
+    }
+
+    return 'تا ${project.budgetMax!.toStringAsFixed(0)}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final details = <String, String>{
+      'title': project.title,
+      'description': project.description,
+      'skills': project.skills.join('، '),
+      'budget': budget,
+      'date': project.createdAt,
+      'proposals': '${project.proposalCount} پیشنهاد',
+      'status': project.status,
+      'payment': project.pricingType,
+      'category': project.categories.join('، '),
+      'employer': project.employerName,
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 20),
       decoration: BoxDecoration(
@@ -35,14 +65,13 @@ class ProjectItem extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Project information
           Expanded(
             flex: 3,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  project['title']!,
+                  project.title,
                   style: const TextStyle(
                     color: primaryColor,
                     fontSize: 17,
@@ -51,7 +80,7 @@ class ProjectItem extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  project['description']!,
+                  project.description,
                   style: const TextStyle(
                     fontSize: 14,
                     height: 1.8,
@@ -60,23 +89,20 @@ class ProjectItem extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'مهارت‌ها: ${project['skills']}',
+                  'مهارت‌ها: ${project.skills.join('، ')}',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
               ],
             ),
           ),
-
           const SizedBox(width: 30),
-
-          // Project details
           Expanded(
             flex: 1,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  project['budget']!,
+                  budget,
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -84,12 +110,12 @@ class ProjectItem extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  formatRelativeDate(project['date']!),
+                  formatRelativeDate(project.createdAt),
                   style: const TextStyle(fontSize: 12),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  project['proposals']!,
+                  '${project.proposalCount} پیشنهاد',
                   style: const TextStyle(fontSize: 12),
                 ),
                 const SizedBox(height: 16),
@@ -99,7 +125,7 @@ class ProjectItem extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) =>
-                            ProjectDetailsScreen(project: project),
+                            ProjectDetailsScreen(project: details),
                       ),
                     );
                   },

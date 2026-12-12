@@ -4,6 +4,7 @@ import 'forgot_password_screen.dart';
 import '../widgets/app_header.dart';
 import 'projects_screen.dart';
 import '../app_state.dart';
+import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,15 +14,65 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _isPasswordVisible = false;
-  final TextEditingController usernameController = TextEditingController();
+  final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
 
-  final String demoUsername = 'freelancer';
-  final String demoPassword = '123';
+  final AuthService authService = AuthService();
+  bool _isLoading = false;
+
+  Future<void> _login() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لطفاً ایمیل و رمز عبور را وارد کنید.')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final result = await authService.login(email: email, password: password);
+
+      if (!mounted) return;
+
+      if (result['statusCode'] == 200) {
+        final user = result['body']['user'];
+
+        isLoggedIn = true;
+        currentUserId = user['user_id'];
+        currentUsername = user['username'];
+        currentEmail = user['email'];
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const ProjectsScreen()),
+        );
+      } else {
+        final message = result['body']['detail'] ?? 'خطایی در ورود رخ داد.';
+
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('خطا در ارتباط با سرور: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
-    usernameController.dispose();
+    emailController.dispose();
     passwordController.dispose();
     super.dispose();
   }
@@ -61,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             const Align(
                               alignment: Alignment.centerRight,
                               child: Text(
-                                'نام کاربری',
+                                'ایمیل',
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -70,11 +121,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 8),
                             TextField(
-                              controller: usernameController,
+                              controller: emailController,
+                              keyboardType: TextInputType.emailAddress,
                               textDirection: TextDirection.rtl,
                               textAlign: TextAlign.right,
                               decoration: InputDecoration(
-                                hintText: 'نام کاربری خود را وارد کنید',
+                                hintText: 'ایمیل خود را وارد کنید',
                                 hintTextDirection: TextDirection.rtl,
                                 filled: true,
                                 fillColor: Color(0xfff8f8f8),
@@ -175,29 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               width: double.infinity,
                               height: 50,
                               child: ElevatedButton(
-                                // onPressed: () {
-                                //   final username = usernameController.text
-                                //       .trim();
-                                //   final password = passwordController.text;
-                                // },
-                                onPressed: () {
-                                  if (usernameController.text == demoUsername &&
-                                      passwordController.text == demoPassword) {
-                                    isLoggedIn = true;
-                                    Navigator.pushReplacement(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => const ProjectsScreen(),
-                                      ),
-                                    );
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('نام کاربری یا رمز عبور اشتباه است.'),
-                                      ),
-                                    );
-                                  }
-                                },
+                                onPressed: _isLoading ? null : _login,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF2E8B57),
                                   foregroundColor: Colors.white,
@@ -206,13 +236,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                 ),
-                                child: const Text(
-                                  'ورود',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                                child: _isLoading
+                                    ? const CircularProgressIndicator(
+                                        color: Colors.white,
+                                      )
+                                    : const Text(
+                                        'ورود',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 10),

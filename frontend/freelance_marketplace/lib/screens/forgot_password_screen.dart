@@ -1,9 +1,71 @@
 import 'package:flutter/material.dart';
 import 'signup_screen.dart';
 import '../widgets/app_header.dart';
+import '../services/auth_service.dart';
 
-class ForgotPasswordScreen extends StatelessWidget {
+class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
+
+  @override
+  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  final TextEditingController emailController = TextEditingController();
+  final AuthService authService = AuthService();
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendRecoveryLink() async {
+    final email = emailController.text.trim();
+
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لطفاً آدرس ایمیل خود را وارد کنید.')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final result = await authService.forgotPassword(email: email);
+
+      if (!mounted) return;
+
+      if (result['statusCode'] == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result['body']['detail'] ??
+                  'در صورت ثبت بودن ایمیل، لینک بازیابی ارسال خواهد شد.',
+            ),
+          ),
+        );
+      } else {
+        final message = result['body']['detail'] ?? 'ارسال درخواست ناموفق بود.';
+
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('خطا در ارتباط با سرور: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +127,7 @@ class ForgotPasswordScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 8),
                             TextField(
+                              controller: emailController,
                               keyboardType: TextInputType.emailAddress,
                               textDirection: TextDirection.ltr,
                               textAlign: TextAlign.right,
@@ -92,9 +155,9 @@ class ForgotPasswordScreen extends StatelessWidget {
                               width: double.infinity,
                               height: 50,
                               child: ElevatedButton(
-                                onPressed: () {
-                                  // Send recovery link
-                                },
+                                onPressed: _isLoading
+                                    ? null
+                                    : _sendRecoveryLink,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF2E8B57),
                                   foregroundColor: Colors.white,
@@ -103,13 +166,22 @@ class ForgotPasswordScreen extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                 ),
-                                child: const Text(
-                                  'ارسال لینک بازیابی',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                                child: _isLoading
+                                    ? const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text(
+                                        'ارسال لینک بازیابی',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 16),

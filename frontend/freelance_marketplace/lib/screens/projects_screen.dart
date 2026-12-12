@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:freelance_marketplace/app_state.dart';
 import '../widgets/project_item.dart';
 import '../widgets/app_header.dart';
+import '../models/project.dart';
+import '../services/project_service.dart';
 
 class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({super.key});
@@ -12,7 +14,14 @@ class ProjectsScreen extends StatefulWidget {
 
 class _ProjectsScreenState extends State<ProjectsScreen> {
   final Color primaryColor = const Color(0xFF2E8B57);
+  final ProjectService _projectService = ProjectService();
 
+  List<Project> apiProjects = [];
+  List<String> categories = [];
+  List<String> skills = [];
+
+  bool isLoading = true;
+  String? errorMessage;
   int selectedProjectType = 1;
 
   String selectedCategory = 'همه';
@@ -21,45 +30,6 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   String selectedSort = 'جدیدترین';
 
   final TextEditingController searchController = TextEditingController();
-
-  final List<Map<String, String>> projects = [
-    {
-      'title': 'طراحی و توسعه اپلیکیشن فروشگاهی',
-      'description':
-          'به یک توسعه‌دهنده Flutter برای طراحی و پیاده‌سازی اپلیکیشن فروشگاهی نیاز داریم.',
-      'status': 'Open',
-      'category': 'برنامه‌نویسی موبایل',
-      'budget': '۵ تا ۱۰ میلیون تومان',
-      'payment': 'Fixed',
-      'date': '2026-11-27T08:00:00',
-      'proposals': '۸ پیشنهاد',
-      'skills': 'Flutter، Dart، Firebase',
-    },
-    {
-      'title': 'طراحی رابط کاربری وب‌سایت',
-      'description':
-          'طراحی یک وب‌سایت مدرن و واکنش‌گرا با تمرکز بر تجربه کاربری.',
-      'status': 'In Progress',
-      'category': 'طراحی UI/UX',
-      'budget': '۳۰۰ هزار تومان / ساعت',
-      'payment': 'Hourly',
-      'date': '2026-11-26T14:30:00',
-      'proposals': '۱۲ پیشنهاد',
-      'skills': 'UI/UX، Figma، Web Design',
-    },
-    {
-      'title': 'توسعه API با Django',
-      'description':
-          'پیاده‌سازی API برای یک سامانه مدیریت پروژه و اتصال به پایگاه داده.',
-      'status': 'Open',
-      'category': 'طراحی وب',
-      'budget': '۸ میلیون تومان',
-      'payment': 'Fixed',
-      'date': '2026-11-25T10:00:00',
-      'proposals': '۵ پیشنهاد',
-      'skills': 'Python، Django، REST API',
-    },
-  ];
 
   @override
   void dispose() {
@@ -105,27 +75,65 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    try {
+      final fetchedProjects = await _projectService.fetchProjects();
+      final fetchedCategories = await _projectService.fetchCategories();
+      final fetchedSkills = await _projectService.fetchSkills();
+
+      if (!mounted) return;
+
+      setState(() {
+        apiProjects = fetchedProjects;
+        categories = fetchedCategories;
+        skills = fetchedSkills;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = e.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final searchQuery = searchController.text.trim().toLowerCase();
-    final filteredProjects = projects.where((project) {
+
+    final filteredProjects = apiProjects.where((project) {
       final matchesStatus =
-          selectedProjectType == 0 || project['status'] == 'Open';
+          selectedProjectType == 0 || project.status == 'Open';
 
       final matchesSearch =
-          project['title']!.toLowerCase().contains(searchQuery) ||
-          project['description']!.toLowerCase().contains(searchQuery);
+          project.title.toLowerCase().contains(searchQuery) ||
+          project.description.toLowerCase().contains(searchQuery);
 
       final matchesCategory =
-          selectedCategory == 'همه' || project['category'] == selectedCategory;
+          selectedCategory == 'همه' ||
+          project.categories.contains(selectedCategory);
 
       final matchesSkill =
           selectedSkill == 'همه' ||
-          project['skills']!.toLowerCase().contains(
-            selectedSkill.toLowerCase(),
+          project.skills.any(
+            (skill) =>
+                skill.toLowerCase().contains(selectedSkill.toLowerCase()),
           );
+
       final matchesPaymentType =
           selectedPaymentType == 'همه' ||
-          project['payment'] == selectedPaymentType;
+          project.pricingType == selectedPaymentType;
 
       return matchesStatus &&
           matchesSearch &&
@@ -135,8 +143,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     }).toList();
 
     filteredProjects.sort((a, b) {
-      final dateA = DateTime.parse(a['date']!);
-      final dateB = DateTime.parse(b['date']!);
+      final dateA = DateTime.parse(a.createdAt);
+      final dateB = DateTime.parse(b.createdAt);
 
       if (selectedSort == 'جدیدترین') {
         return dateB.compareTo(dateA);
@@ -144,6 +152,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         return dateA.compareTo(dateB);
       }
     });
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -162,7 +171,6 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       children: [
                         const SizedBox(height: 20),
 
-                        // Page Title
                         const Text(
                           'پروژه‌ها',
                           style: TextStyle(
@@ -194,9 +202,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                 ),
                               ),
                             ),
-
                             const SizedBox(width: 12),
-
                             ToggleButtons(
                               isSelected: [
                                 selectedProjectType == 0,
@@ -247,9 +253,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                 },
                               ),
                             ),
-
                             const SizedBox(width: 12),
-
                             Expanded(
                               child: buildDropdown(
                                 label: 'مهارت‌ها',
@@ -268,9 +272,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                 },
                               ),
                             ),
-
                             const SizedBox(width: 12),
-
                             Expanded(
                               child: buildDropdown(
                                 label: 'نوع پرداخت',
@@ -313,7 +315,24 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         ),
 
                         const Divider(height: 20),
-                        if (filteredProjects.isEmpty)
+
+                        if (isLoading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 60),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (errorMessage != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 60),
+                            child: Center(
+                              child: Text(
+                                errorMessage!,
+                                style: const TextStyle(color: Colors.red),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        else if (filteredProjects.isEmpty)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 60),
                             child: Center(
