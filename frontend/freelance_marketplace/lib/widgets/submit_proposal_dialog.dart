@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
+import '../services/project_service.dart';
 
 class SubmitProposalDialog extends StatefulWidget {
-  const SubmitProposalDialog({super.key});
+  final int projectId;
+  final String pricingType;
+
+  const SubmitProposalDialog({
+    super.key,
+    required this.projectId,
+    required this.pricingType,
+  });
 
   @override
   State<SubmitProposalDialog> createState() => _SubmitProposalDialogState();
@@ -14,7 +22,13 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
   final _daysController = TextEditingController();
   final _descriptionController = TextEditingController();
 
+  final _projectService = ProjectService();
+
+  bool _isSubmitting = false;
+
   static const Color primaryGreen = Color(0xFF00834B);
+
+  bool get isHourly => widget.pricingType.toLowerCase() == 'hourly';
 
   @override
   void dispose() {
@@ -38,13 +52,43 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
     return null;
   }
 
-  void submitProposal() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.pop(context);
+  Future<void> submitProposal() async {
+    if (!_formKey.currentState!.validate()) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('پیشنهاد شما آماده ثبت است.')),
-      );
+    final amount = int.parse(_amountController.text.trim());
+    final days = int.parse(_daysController.text.trim());
+
+    final proposalData = <String, dynamic>{
+      'estimated_days': days,
+      'cover_letter': _descriptionController.text.trim(),
+      if (isHourly)
+        'proposed_hourly_price': amount
+      else
+        'proposed_price': amount,
+    };
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      await _projectService.submitProposal(widget.projectId, proposalData);
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
     }
   }
 
@@ -67,11 +111,12 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Header
                     Row(
                       children: [
                         IconButton(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.pop(context),
                           icon: const Icon(
                             Icons.close,
                             color: Colors.blueGrey,
@@ -88,21 +133,20 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
                         ),
                       ],
                     ),
-
                     const Divider(height: 32),
 
-                    // Amount
-                    _buildLabel('مبلغ پیشنهادی شما'),
+                    _buildLabel(
+                      isHourly ? 'نرخ ساعتی پیشنهادی شما' : 'مبلغ پیشنهادی شما',
+                    ),
                     const SizedBox(height: 10),
                     _buildInput(
                       controller: _amountController,
-                      hint: 'مثال: ۵,۰۰۰,۰۰۰',
-                      unit: 'تومان',
+                      hint: 'مبلغ پیشنهادی را وارد کنید',
+                      unit: isHourly ? 'تومان در ساعت' : 'تومان',
                     ),
 
                     const SizedBox(height: 28),
 
-                    // Delivery time
                     _buildLabel('زمان تحویل'),
                     const SizedBox(height: 10),
                     _buildInput(
@@ -113,7 +157,6 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
 
                     const SizedBox(height: 28),
 
-                    // Description
                     _buildLabel('توضیحات پیشنهاد شما'),
                     const SizedBox(height: 10),
                     TextFormField(
@@ -133,12 +176,12 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
 
                     const Divider(height: 32),
 
-                    // Buttons
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.start,
                       children: [
                         OutlinedButton(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.pop(context),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: primaryGreen,
                             side: const BorderSide(color: primaryGreen),
@@ -154,9 +197,20 @@ class _SubmitProposalDialogState extends State<SubmitProposalDialog> {
                         ),
                         const SizedBox(width: 12),
                         ElevatedButton.icon(
-                          onPressed: submitProposal,
-                          icon: const Icon(Icons.send),
-                          label: const Text('ثبت پیشنهاد'),
+                          onPressed: _isSubmitting ? null : submitProposal,
+                          icon: _isSubmitting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send),
+                          label: Text(
+                            _isSubmitting ? 'در حال ثبت...' : 'ثبت پیشنهاد',
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryGreen,
                             foregroundColor: Colors.white,

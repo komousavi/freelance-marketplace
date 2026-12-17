@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import '../app_state.dart';
 import '../widgets/app_header.dart';
 import '../widgets/submit_proposal_dialog.dart';
+import '../models/project.dart';
 
 class ProjectDetailsScreen extends StatelessWidget {
-  final Map<String, String> project;
+  final Project project;
 
   const ProjectDetailsScreen({super.key, required this.project});
 
@@ -15,7 +17,7 @@ class ProjectDetailsScreen extends StatelessWidget {
         backgroundColor: Colors.white,
         body: Column(
           children: [
-            const AppHeader(isLoggedIn: false),
+            const AppHeader(),
 
             Expanded(
               child: SingleChildScrollView(
@@ -75,9 +77,9 @@ class ProjectDetailsScreen extends StatelessWidget {
                                             ),
                                           ),
                                           child: Text(
-                                            project['status'] == 'Open'
+                                            project.status == 'Open'
                                                 ? 'باز'
-                                                : project['status']!,
+                                                : project.status,
                                             style: const TextStyle(
                                               color: Color(0xFF00834B),
                                               fontSize: 13,
@@ -87,7 +89,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 28),
                                       Text(
-                                        project['title'] ?? '',
+                                        project.title,
                                         style: const TextStyle(
                                           fontSize: 23,
                                           fontWeight: FontWeight.bold,
@@ -104,7 +106,13 @@ class ProjectDetailsScreen extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            project['budget'] ?? 'تعیین نشده',
+                                            project.pricingType == 'Fixed'
+                                                ? (project.budgetMin != null
+                                                      ? '${project.budgetMin} تا ${project.budgetMax ?? project.budgetMin}'
+                                                      : 'تعیین نشده')
+                                                : (project.budgetMin != null
+                                                      ? '${project.budgetMin} تا ${project.budgetMax ?? project.budgetMin} در ساعت'
+                                                      : 'تعیین نشده'),
                                             style: const TextStyle(
                                               fontSize: 15,
                                               color: Colors.grey,
@@ -124,7 +132,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            project['payment'] == 'Hourly'
+                                            project.pricingType == 'Hourly'
                                                 ? 'پرداخت ساعتی'
                                                 : 'پرداخت پروژه‌ای',
                                             style: const TextStyle(
@@ -145,7 +153,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            'تاریخ انتشار: ${project['date'] ?? 'نامشخص'}',
+                                            'تاریخ انتشار: ${project.createdAt.isNotEmpty ? project.createdAt.split('T').first : 'نامشخص'}',
                                             style: const TextStyle(
                                               fontSize: 15,
                                               color: Colors.grey,
@@ -153,11 +161,45 @@ class ProjectDetailsScreen extends StatelessWidget {
                                           ),
                                         ],
                                       ),
+                                      const SizedBox(height: 16),
 
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.event_outlined,
+                                            color: Colors.grey,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'مهلت انجام: ${project.deadline != null && project.deadline!.isNotEmpty ? project.deadline!.split('T').first : 'تعیین نشده'}',
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.people_outline,
+                                            color: Colors.grey,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'تعداد پیشنهادها: ${project.proposalCount}',
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                       const SizedBox(height: 36),
                                       const Divider(),
                                       const SizedBox(height: 24),
-
                                       const Text(
                                         'توضیحات پروژه',
                                         style: TextStyle(
@@ -169,8 +211,9 @@ class ProjectDetailsScreen extends StatelessWidget {
                                       const SizedBox(height: 16),
 
                                       Text(
-                                        project['description'] ??
-                                            'توضیحاتی ثبت نشده است.',
+                                        project.description.isNotEmpty
+                                            ? project.description
+                                            : 'توضیحاتی ثبت نشده است.',
                                         style: const TextStyle(
                                           fontSize: 15,
                                           height: 2,
@@ -194,25 +237,27 @@ class ProjectDetailsScreen extends StatelessWidget {
                                       const SizedBox(height: 12),
 
                                       Text(
-                                        project['category'] ?? 'نامشخص',
+                                        project.categories.isNotEmpty
+                                            ? project.categories.join('، ')
+                                            : 'نامشخص',
                                         style: const TextStyle(fontSize: 15),
                                       ),
 
                                       const SizedBox(height: 28),
+                                      const SizedBox(height: 12),
 
                                       const Text(
                                         'مهارت‌های موردنیاز',
                                         style: TextStyle(
-                                          fontSize: 19,
+                                          fontSize: 16,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
-
-                                      const SizedBox(height: 12),
-
+                                      const SizedBox(height: 8),
                                       Text(
-                                        project['skills'] ??
-                                            'مهارتی ثبت نشده است.',
+                                        project.skills.isNotEmpty
+                                            ? project.skills.join('، ')
+                                            : 'مهارتی ثبت نشده است.',
                                         style: const TextStyle(fontSize: 15),
                                       ),
 
@@ -220,49 +265,26 @@ class ProjectDetailsScreen extends StatelessWidget {
                                       const Divider(),
                                       const SizedBox(height: 24),
 
-                                      const Text(
-                                        'اطلاعات کارفرما',
-                                        style: TextStyle(
-                                          fontSize: 19,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-
-                                      const SizedBox(height: 20),
-
-                                      Row(
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          CircleAvatar(
-                                            radius: 28,
-                                            backgroundColor:
-                                                Colors.grey.shade200,
-                                            child: const Icon(
-                                              Icons.person_outline,
-                                              size: 30,
-                                              color: Colors.grey,
+                                          Text(
+                                            project.employerName.isNotEmpty
+                                                ? project.employerName
+                                                : 'نامشخص',
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 12),
-                                          const Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'نام کارفرما',
-                                                style: TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              SizedBox(height: 6),
-                                              Text(
-                                                'کارفرمای پروژه',
-                                                style: TextStyle(
-                                                  color: Colors.grey,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ],
+                                          const SizedBox(height: 6),
+                                          const Text(
+                                            'کارفرمای پروژه',
+                                            style: TextStyle(
+                                              color: Colors.grey,
+                                              fontSize: 13,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -273,12 +295,71 @@ class ProjectDetailsScreen extends StatelessWidget {
                                         width: double.infinity,
                                         height: 50,
                                         child: ElevatedButton(
-                                          onPressed: () {
-                                            showDialog(
-                                              context: context,
-                                              builder: (context) =>
-                                                  const SubmitProposalDialog(),
-                                            );
+                                          onPressed: () async {
+                                            if (!appState.isLoggedIn) {
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'برای ارسال پیشنهاد ابتدا وارد حساب کاربری شوید.',
+                                                  ),
+                                                ),
+                                              );
+                                              return;
+                                            }
+
+                                            if (appState.currentRole !=
+                                                'freelancer') {
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'ارسال پیشنهاد فقط برای فریلنسرها امکان‌پذیر است.',
+                                                  ),
+                                                ),
+                                              );
+                                              return;
+                                            }
+
+                                            if (project.status != 'Open') {
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'این پروژه در حال حاضر پذیرای پیشنهاد نیست.',
+                                                  ),
+                                                ),
+                                              );
+                                              return;
+                                            }
+
+                                            final submitted =
+                                                await showDialog<bool>(
+                                                  context: context,
+                                                  builder: (_) =>
+                                                      SubmitProposalDialog(
+                                                        projectId:
+                                                            project.projectId,
+                                                        pricingType:
+                                                            project.pricingType,
+                                                      ),
+                                                );
+
+                                            if (submitted == true &&
+                                                context.mounted) {
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'پیشنهاد شما با موفقیت ثبت شد.',
+                                                  ),
+                                                ),
+                                              );
+                                            }
                                           },
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: const Color(

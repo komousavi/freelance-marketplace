@@ -39,12 +39,16 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       if (result['statusCode'] == 200) {
-        final user = result['body']['user'];
+        final profile = await authService.fetchProfile();
 
-        isLoggedIn = true;
-        currentUserId = user['user_id'];
-        currentUsername = user['username'];
-        currentEmail = user['email'];
+        appState.setUser(
+          userId: profile.userId,
+          username: profile.username,
+          email: profile.email,
+          role: profile.role,
+        );
+
+        if (!mounted) return;
 
         Navigator.pushReplacement(
           context,
@@ -83,7 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          AppHeader(isLoggedIn: isLoggedIn),
+          const AppHeader(),
           Expanded(
             child: SafeArea(
               child: Center(

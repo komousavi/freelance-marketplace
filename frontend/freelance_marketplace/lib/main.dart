@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
-import 'package:freelance_marketplace/screens/project_details_screen.dart';
-import 'package:freelance_marketplace/screens/review_project_screen.dart';
-import 'screens/login_screen.dart';
 import 'screens/projects_screen.dart';
-import 'screens/create_project_screen.dart';
-import 'screens/freelancer_dashboard_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'dart:async';
+import 'app_state.dart';
+import 'services/auth_service.dart';
 
 void main() {
   runApp(const MyApp());
@@ -26,9 +23,25 @@ class _MyAppState extends State<MyApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _linkSubscription;
 
+  Future<void> _restoreSession() async {
+    try {
+      final profile = await AuthService().fetchProfile();
+
+      appState.setUser(
+        userId: profile.userId,
+        username: profile.username,
+        email: profile.email,
+        role: profile.role,
+      );
+    } catch (_) {
+      appState.clearUser();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _restoreSession();
     _initDeepLinks();
   }
 
@@ -43,12 +56,10 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _handleDeepLink(Uri uri) {
-    final isWebResetLink =
-        uri.path == '/reset-password';
+    final isWebResetLink = uri.path == '/reset-password';
 
     final isMobileResetLink =
-        uri.scheme == 'freelancemarketplace' &&
-            uri.host == 'reset-password';
+        uri.scheme == 'freelancemarketplace' && uri.host == 'reset-password';
 
     if (isWebResetLink || isMobileResetLink) {
       final token = uri.queryParameters['token'];
@@ -57,9 +68,7 @@ class _MyAppState extends State<MyApp> {
 
       _navigatorKey.currentState?.push(
         MaterialPageRoute(
-          builder: (context) => ResetPasswordScreen(
-            token: token,
-          ),
+          builder: (context) => ResetPasswordScreen(token: token),
         ),
       );
     }
@@ -77,9 +86,18 @@ class _MyAppState extends State<MyApp> {
       navigatorKey: _navigatorKey,
       title: 'Freelance Marketplace',
       theme: ThemeData(fontFamily: 'DigiHamishe'),
-      home: const ProjectsScreen(),
-      //home: const FreelancerDashboardScreen(),
-     // home: const CreateProjectScreen(),
+      home: AnimatedBuilder(
+        animation: appState,
+        builder: (context, child) {
+          if (appState.isLoading) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+
+          return const ProjectsScreen();
+        },
+      ),
     );
   }
 }

@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_header.dart';
+import '../models/proposal.dart';
+import '../models/profile.dart';
+import '../models/skill.dart';
+import '../services/project_service.dart';
+import '../services/auth_service.dart';
+import 'project_workspace_screen.dart';
+import '../models/project.dart';
 
 class FreelancerDashboardScreen extends StatefulWidget {
-  const FreelancerDashboardScreen({super.key});
+  final int initialSection;
+
+  const FreelancerDashboardScreen({super.key, this.initialSection = 0});
 
   @override
   State<FreelancerDashboardScreen> createState() =>
@@ -15,34 +24,83 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
   static const Color borderColor = Color(0xFFE2E6ED);
   static const Color textColor = Color(0xFF17213D);
 
-  int selectedSection = 0;
+  late int selectedSection = widget.initialSection;
   int selectedProposalFilter = 0;
 
-  final List<String> sections = ['پروژه‌های من', 'پیشنهادات', 'محصولات'];
+  final ProjectService _projectService = ProjectService();
 
-  final List<Map<String, dynamic>> proposals = [
-    {
-      'title': 'توسعه وبسایت شرکتی',
-      'amount': '۵,۰۰۰,۰۰۰',
-      'days': '۵ روز',
-      'status': 'در انتظار بررسی',
-      'active': true,
-    },
-    {
-      'title': 'طراحی رابط کاربری اپلیکیشن موبایل',
-      'amount': '۸,۰۰۰,۰۰۰',
-      'days': '۱۲ روز',
-      'status': 'پذیرفته‌شده',
-      'active': true,
-    },
-    {
-      'title': 'طراحی لوگوی برند',
-      'amount': '۳,۰۰۰,۰۰۰',
-      'days': '۷ روز',
-      'status': 'ردشده',
-      'active': false,
-    },
-  ];
+  final AuthService _authService = AuthService();
+
+  Future<UserProfile>? _profileFuture;
+  Future<List<Skill>>? _skillsFuture;
+
+  UserProfile? _currentProfile;
+  bool _profileFieldsInitialized = false;
+  bool _isEditingProfile = false;
+  bool _isSavingProfile = false;
+
+  final _profileFormKey = GlobalKey<FormState>();
+
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _headlineController = TextEditingController();
+  final _bioController = TextEditingController();
+  final _usernameController = TextEditingController();
+
+  List<int> _selectedSkills = [];
+
+  late Future<List<Proposal>> _proposalsFuture;
+  Future<List<Project>>? _acceptedProjectsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMyProposals();
+    _profileFuture = _authService.fetchProfile();
+  }
+
+  void _loadMyProposals() {
+    _proposalsFuture = _projectService.fetchMyProposals();
+  }
+
+  void _openProfile() {
+    setState(() {
+      selectedSection = 3;
+      _profileFuture ??= _authService.fetchProfile();
+      _skillsFuture ??= _authService.fetchSkills();
+    });
+  }
+
+  void _fillProfileFields(UserProfile profile) {
+    if (_profileFieldsInitialized) return;
+
+    _currentProfile = profile;
+
+    _usernameController.text = profile.username;
+    _firstNameController.text = profile.firstName;
+    _lastNameController.text = profile.lastName;
+    _emailController.text = profile.email;
+    _headlineController.text = profile.headline ?? '';
+    _bioController.text = profile.bio ?? '';
+
+    _selectedSkills = List<int>.from(profile.skills);
+
+    _profileFieldsInitialized = true;
+  }
+
+  @override
+  void dispose() {
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _emailController.dispose();
+    _headlineController.dispose();
+    _bioController.dispose();
+    _usernameController.dispose();
+    super.dispose();
+  }
+
+  final List<String> sections = ['پروژه‌های من', 'پیشنهادات', 'محصولات'];
 
   @override
   Widget build(BuildContext context) {
@@ -52,12 +110,11 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
         backgroundColor: const Color(0xFFF8F9FC),
         body: Column(
           children: [
-            const AppHeader(isLoggedIn: true),
+            const AppHeader(),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isWide = constraints.maxWidth >= 850;
-
                   return SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Center(
@@ -67,9 +124,9 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
                             ? Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(child: _buildMainContent()),
-                                  const SizedBox(width: 24),
                                   SizedBox(width: 260, child: _buildSidebar()),
+                                  const SizedBox(width: 24),
+                                  Expanded(child: _buildMainContent()),
                                 ],
                               )
                             : Column(
@@ -101,7 +158,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
             sections.length,
             (index) => Expanded(
               child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6),
+                padding: EdgeInsets.symmetric(horizontal: 6),
                 child: _buildSectionCard(index),
               ),
             ),
@@ -172,6 +229,10 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
         return _buildProposals();
       case 2:
         return _buildEmptyProducts();
+      case 3:
+        return _buildProfileContent();
+      case 4:
+        return _buildMessagesContent();
       default:
         return const SizedBox();
     }
@@ -223,56 +284,102 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
   Widget _buildProposals() {
     final filters = ['همه پیشنهادها', 'پیشنهادهای فعال', 'پیشنهادهای غیرفعال'];
 
-    final filteredProposals = proposals.where((proposal) {
-      if (selectedProposalFilter == 1) {
-        return proposal['active'] == true;
-      }
-      if (selectedProposalFilter == 2) {
-        return proposal['active'] == false;
-      }
-      return true;
-    }).toList();
+    return FutureBuilder<List<Proposal>>(
+      future: _proposalsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(40),
+            decoration: _cardDecoration(),
+            child: const Center(child: CircularProgressIndicator(color: green)),
+          );
+        }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+        if (snapshot.hasError) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(30),
+            decoration: _cardDecoration(),
+            child: Column(
+              children: [
+                const Text('دریافت پیشنهادها ناموفق بود.'),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () {
+                    setState(_loadMyProposals);
+                  },
+                  child: const Text('تلاش مجدد'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final proposals = snapshot.data ?? [];
+
+        final filteredProposals = proposals.where((proposal) {
+          final isActive =
+              proposal.status == 'Pending' || proposal.status == 'Accepted';
+
+          if (selectedProposalFilter == 1) {
+            return isActive;
+          }
+
+          if (selectedProposalFilter == 2) {
+            return !isActive;
+          }
+
+          return true;
+        }).toList();
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'پیشنهادهای من',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                  color: textColor,
-                ),
-              ),
               Wrap(
-                spacing: 8,
-                children: List.generate(
-                  filters.length,
-                  (index) => _buildFilterButton(filters[index], index),
-                ),
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  const Text(
+                    'پیشنهادهای من',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: List.generate(
+                      filters.length,
+                      (index) => _buildFilterButton(filters[index], index),
+                    ),
+                  ),
+                ],
               ),
+              const Divider(height: 30),
+              if (proposals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(30),
+                  child: Center(child: Text('هنوز پیشنهادی ثبت نکرده‌اید.')),
+                )
+              else if (filteredProposals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(30),
+                  child: Center(child: Text('پیشنهادی در این بخش وجود ندارد.')),
+                )
+              else
+                ...filteredProposals.map(_buildProposalItem),
             ],
           ),
-          const Divider(height: 30),
-          if (filteredProposals.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(30),
-              child: Center(child: Text('پیشنهادی در این بخش وجود ندارد.')),
-            )
-          else
-            ...filteredProposals.map(_buildProposalItem),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -304,19 +411,41 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
     );
   }
 
-  Widget _buildProposalItem(Map<String, dynamic> proposal) {
-    Color statusColor;
+  Widget _buildProposalItem(Proposal proposal) {
+    late Color statusColor;
+    late String statusTitle;
 
-    switch (proposal['status']) {
-      case 'پذیرفته‌شده':
+    switch (proposal.status) {
+      case 'Accepted':
         statusColor = green;
+        statusTitle = 'پذیرفته‌شده';
         break;
-      case 'ردشده':
+
+      case 'Rejected':
         statusColor = Colors.red;
+        statusTitle = 'ردشده';
         break;
+
+      case 'Withdrawn':
+        statusColor = Colors.grey;
+        statusTitle = 'پس‌گرفته‌شده';
+        break;
+
       default:
         statusColor = Colors.orange;
+        statusTitle = 'در انتظار بررسی';
     }
+
+    final amount = proposal.proposedPrice ?? proposal.proposedHourlyPrice;
+
+    final amountText = amount == null
+        ? 'قیمت ثبت نشده'
+        : '${amount.toStringAsFixed(0)} تومان'
+              '${proposal.proposedHourlyPrice != null ? ' در ساعت' : ''}';
+
+    final days = proposal.estimatedDays == null
+        ? 'مدت نامشخص'
+        : '${proposal.estimatedDays} روز';
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 18),
@@ -332,15 +461,15 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
           SizedBox(
             width: 210,
             child: Text(
-              proposal['title'],
+              proposal.projectTitle ?? 'پروژه بدون عنوان',
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 color: textColor,
               ),
             ),
           ),
-          Text('${proposal['amount']} تومان'),
-          Text(proposal['days']),
+          Text(amountText),
+          Text(days),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
             decoration: BoxDecoration(
@@ -348,7 +477,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              proposal['status'],
+              statusTitle,
               style: TextStyle(
                 color: statusColor,
                 fontSize: 12,
@@ -385,6 +514,593 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
     );
   }
 
+  Widget _buildProfileContent() {
+    return FutureBuilder<UserProfile>(
+      future: _profileFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            padding: const EdgeInsets.all(40),
+            decoration: _cardDecoration(),
+            child: const Center(child: CircularProgressIndicator(color: green)),
+          );
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return Container(
+            padding: const EdgeInsets.all(30),
+            decoration: _cardDecoration(),
+            child: Column(
+              children: [
+                const Text('دریافت اطلاعات پروفایل ناموفق بود.'),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      _profileFuture = _authService.fetchProfile();
+                      _profileFieldsInitialized = false;
+                    });
+                  },
+                  child: const Text('تلاش مجدد'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final profile = snapshot.data!;
+        _fillProfileFields(profile);
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          decoration: _cardDecoration(),
+          child: Form(
+            key: _profileFormKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'پروفایل فریلنسر',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: textColor,
+                      ),
+                    ),
+                    if (!_isEditingProfile)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _isEditingProfile = true;
+                          });
+                        },
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('ویرایش پروفایل'),
+                      ),
+                  ],
+                ),
+                const Divider(height: 30),
+
+                _buildProfileField(
+                  'نام کاربری',
+                  _usernameController,
+                  enabled: false,
+                ),
+                _buildProfileField(
+                  'نام',
+                  _firstNameController,
+                  enabled: _isEditingProfile,
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'نام را وارد کنید.'
+                      : null,
+                ),
+                _buildProfileField(
+                  'نام خانوادگی',
+                  _lastNameController,
+                  enabled: _isEditingProfile,
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'نام خانوادگی را وارد کنید.'
+                      : null,
+                ),
+                _buildProfileField(
+                  'ایمیل',
+                  _emailController,
+                  enabled: _isEditingProfile,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'ایمیل را وارد کنید.';
+                    }
+                    if (!RegExp(
+                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                    ).hasMatch(value.trim())) {
+                      return 'ایمیل معتبر نیست.';
+                    }
+                    return null;
+                  },
+                ),
+                _buildProfileField(
+                  'عنوان حرفه‌ای',
+                  _headlineController,
+                  enabled: _isEditingProfile,
+                ),
+                _buildProfileField(
+                  'درباره من',
+                  _bioController,
+                  enabled: _isEditingProfile,
+                  maxLines: 4,
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'مهارت‌ها',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                _buildProfileSkills(),
+
+                if (_isEditingProfile) ...[
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      ElevatedButton(
+                        onPressed: _isSavingProfile
+                            ? null
+                            : _saveFreelancerProfile,
+                        style: _greenButtonStyle(),
+                        child: _isSavingProfile
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('ذخیره تغییرات'),
+                      ),
+                      const SizedBox(width: 12),
+                      OutlinedButton(
+                        onPressed: _isSavingProfile
+                            ? null
+                            : _cancelProfileEditing,
+                        child: const Text('لغو'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProfileField(
+    String label,
+    TextEditingController controller, {
+    bool enabled = true,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: TextFormField(
+        controller: controller,
+        enabled: enabled,
+        maxLines: maxLines,
+        validator: validator,
+        decoration: InputDecoration(
+          labelText: label,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          filled: !enabled,
+          fillColor: enabled ? Colors.white : const Color(0xFFF5F6F8),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileSkills() {
+    return FutureBuilder<List<Skill>>(
+      future: _skillsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: green));
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('دریافت فهرست مهارت‌ها ناموفق بود.'),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _skillsFuture = _authService.fetchSkills();
+                  });
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('تلاش مجدد'),
+              ),
+            ],
+          );
+        }
+
+        final skills = snapshot.data!;
+
+        if (skills.isEmpty) {
+          return const Text('مهارتی برای انتخاب وجود ندارد.');
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_isEditingProfile)
+              const Text(
+                'حداکثر ۱۵ مهارت می‌توانید انتخاب کنید.',
+                style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: skills.map((skill) {
+                final isSelected = _selectedSkills.contains(skill.skillId);
+
+                return FilterChip(
+                  label: Text(skill.skillName),
+                  selected: isSelected,
+                  onSelected: !_isEditingProfile
+                      ? null
+                      : (selected) {
+                          setState(() {
+                            if (selected) {
+                              if (_selectedSkills.length < 15) {
+                                _selectedSkills.add(skill.skillId);
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'حداکثر می‌توانید ۱۵ مهارت انتخاب کنید.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } else {
+                              _selectedSkills.remove(skill.skillId);
+                            }
+                          });
+                        },
+                  selectedColor: lightGreen,
+                  checkmarkColor: green,
+                );
+              }).toList(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _saveFreelancerProfile() async {
+    if (!_profileFormKey.currentState!.validate()) return;
+
+    setState(() {
+      _isSavingProfile = true;
+    });
+
+    try {
+      final updatedProfile = await _authService.updateProfile(
+        firstName: _firstNameController.text.trim(),
+        lastName: _lastNameController.text.trim(),
+        email: _emailController.text.trim(),
+        headline: _headlineController.text.trim(),
+        bio: _bioController.text.trim(),
+        skills: _selectedSkills,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _currentProfile = updatedProfile;
+        _profileFuture = Future.value(updatedProfile);
+        _profileFieldsInitialized = false;
+        _isEditingProfile = false;
+        _isSavingProfile = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('پروفایل با موفقیت به‌روزرسانی شد.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSavingProfile = false;
+      });
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('ذخیره پروفایل ناموفق بود: $e')));
+    }
+  }
+
+  void _cancelProfileEditing() {
+    if (_currentProfile == null) return;
+
+    setState(() {
+      _profileFieldsInitialized = false;
+      _isEditingProfile = false;
+      _fillProfileFields(_currentProfile!);
+    });
+  }
+
+  double _calculateProfileCompletion(UserProfile profile) {
+    int completed = 0;
+
+    if (profile.firstName.trim().isNotEmpty) completed++;
+    if (profile.lastName.trim().isNotEmpty) completed++;
+    if (profile.email.trim().isNotEmpty) completed++;
+    if (profile.headline?.trim().isNotEmpty ?? false) completed++;
+    if (profile.bio?.trim().isNotEmpty ?? false) completed++;
+    if (profile.skills.isNotEmpty) completed++;
+
+    return completed / 6;
+  }
+
+  Widget _buildProfileCompletion() {
+    return FutureBuilder<UserProfile>(
+      future: _profileFuture,
+      builder: (context, snapshot) {
+        final progress = snapshot.hasData
+            ? _calculateProfileCompletion(snapshot.data!)
+            : 0.0;
+
+        final percentage = (progress * 100).round();
+
+        return Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            border: Border.all(color: borderColor),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'تکمیل پروفایل',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    snapshot.hasData ? '$percentage٪' : '...',
+                    style: const TextStyle(
+                      color: green,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: LinearProgressIndicator(
+                  value: snapshot.hasData ? progress : null,
+                  minHeight: 9,
+                  backgroundColor: const Color(0xFFE9EDF2),
+                  valueColor: const AlwaysStoppedAnimation(green),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<List<Project>> _loadAcceptedProjects() async {
+    final proposals = await _projectService.fetchMyProposals();
+
+    final acceptedProposals = proposals.where(
+      (proposal) => proposal.status == 'Accepted',
+    );
+
+    final projectIds = acceptedProposals
+        .map((proposal) => proposal.projectId)
+        .whereType<int>()
+        .toSet();
+
+    return Future.wait(
+      projectIds.map(
+        (projectId) => _projectService.fetchProjectById(projectId),
+      ),
+    );
+  }
+
+  void _openMessages() {
+    setState(() {
+      selectedSection = 4;
+      _acceptedProjectsFuture ??= _loadAcceptedProjects();
+    });
+  }
+
+  void _refreshAcceptedProjects() {
+    setState(() {
+      _acceptedProjectsFuture = _loadAcceptedProjects();
+    });
+  }
+
+  Widget _buildMessagesContent() {
+    return FutureBuilder<List<Project>>(
+      future: _acceptedProjectsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            padding: const EdgeInsets.all(40),
+            decoration: _cardDecoration(),
+            child: const Center(child: CircularProgressIndicator(color: green)),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return Container(
+            padding: const EdgeInsets.all(30),
+            decoration: _cardDecoration(),
+            child: Column(
+              children: [
+                const Text('دریافت پروژه‌ها ناموفق بود.'),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: _refreshAcceptedProjects,
+                  child: const Text('تلاش مجدد'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final projects = snapshot.data ?? [];
+
+        if (projects.isEmpty) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(40),
+            decoration: _cardDecoration(),
+            child: const Column(
+              children: [
+                Icon(
+                  Icons.chat_bubble_outline,
+                  size: 65,
+                  color: Colors.blueGrey,
+                ),
+                SizedBox(height: 16),
+                Text(
+                  'هنوز گفت‌وگویی ندارید.',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'پس از پذیرفته‌شدن پیشنهاد شما، گفت‌وگوی پروژه در این قسمت نمایش داده می‌شود.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.blueGrey),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'گفت‌وگوهای من',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ...projects.map(
+                (project) => Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: borderColor),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    leading: const CircleAvatar(
+                      backgroundColor: lightGreen,
+                      child: Icon(Icons.chat_outlined, color: green),
+                    ),
+                    title: Text(
+                      project.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: textColor,
+                      ),
+                    ),
+                    subtitle: FutureBuilder<int>(
+                      future: _projectService.fetchUnreadMessageCount(
+                        project.projectId,
+                      ),
+                      builder: (context, snapshot) {
+                        final count = snapshot.data ?? 0;
+
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Flexible(
+                              child: Text('گفت‌وگو و تحویل‌های پروژه'),
+                            ),
+                            if (count > 0) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                '$count پیام خوانده‌نشده',
+                                style: const TextStyle(
+                                  color: green,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                    trailing: const Icon(
+                      Icons.arrow_back_ios_new,
+                      size: 17,
+                      color: green,
+                    ),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ProjectWorkspaceScreen(
+                            project: project,
+                            isFreelancer: true,
+                          ),
+                        ),
+                      );
+                      if (mounted) {
+                        _refreshAcceptedProjects();
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   // Sidebar
   Widget _buildSidebar() {
     return Container(
@@ -399,60 +1115,33 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
             child: Icon(Icons.person, size: 55, color: green),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'نام کاربری',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.bold,
-              color: textColor,
-            ),
+          FutureBuilder<UserProfile>(
+            future: _profileFuture,
+            builder: (context, snapshot) {
+              final name = snapshot.hasData
+                  ? '${snapshot.data!.firstName} ${snapshot.data!.lastName}'
+                        .trim()
+                  : 'فریلنسر';
+
+              return Text(
+                name.isEmpty ? 'فریلنسر' : name,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
+              );
+            },
           ),
           const Divider(height: 30),
 
           // Profile completion
-          Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              border: Border.all(color: borderColor),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'تکمیل پروفایل',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    Text(
-                      '۷۵٪',
-                      style: TextStyle(
-                        color: green,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: const LinearProgressIndicator(
-                    value: 0.75,
-                    minHeight: 9,
-                    backgroundColor: Color(0xFFE9EDF2),
-                    valueColor: AlwaysStoppedAnimation(green),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _buildProfileCompletion(),
 
           const SizedBox(height: 14),
 
           OutlinedButton.icon(
-            onPressed: () {},
+            onPressed: _openProfile,
             icon: const Icon(Icons.edit_outlined),
             label: const Text('تکمیل پروفایل'),
             style: OutlinedButton.styleFrom(
@@ -474,7 +1163,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
           const Divider(height: 30),
 
           OutlinedButton.icon(
-            onPressed: () {},
+            onPressed: _openProfile,
             icon: const Icon(Icons.person_outline),
             label: const Text('پروفایل'),
             style: OutlinedButton.styleFrom(
@@ -498,7 +1187,15 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
           title,
           style: const TextStyle(fontSize: 14, color: textColor),
         ),
-        onTap: () {},
+        selected: selectedSection == (index == 2 ? 4 : index),
+        selectedTileColor: lightGreen,
+        onTap: () {
+          if (index == 2) {
+            _openMessages();
+          } else if (index == 3) {
+            _openProfile();
+          }
+        },
         dense: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),

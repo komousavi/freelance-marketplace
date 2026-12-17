@@ -121,7 +121,7 @@ class _SignupScreenState extends State<SignupScreen> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          const AppHeader(isLoggedIn: false),
+          const AppHeader(),
           Expanded(
             child: SafeArea(
               child: Center(

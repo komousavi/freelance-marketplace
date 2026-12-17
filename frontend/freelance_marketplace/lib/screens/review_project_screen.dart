@@ -1,10 +1,67 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_header.dart';
+import '../services/project_service.dart';
 
-class ReviewProjectScreen extends StatelessWidget {
+class ReviewProjectScreen extends StatefulWidget {
   final Map<String, dynamic> projectData;
+  final int? projectId;
+  const ReviewProjectScreen({
+    super.key,
+    required this.projectData,
+    this.projectId,
+  });
 
-  const ReviewProjectScreen({super.key, required this.projectData});
+  @override
+  State<ReviewProjectScreen> createState() => _ReviewProjectScreenState();
+}
+
+class _ReviewProjectScreenState extends State<ReviewProjectScreen> {
+  bool isSubmitting = false;
+
+  Future<void> _submitProject() async {
+    setState(() {
+      isSubmitting = true;
+    });
+
+    try {
+      final projectService = ProjectService();
+
+      if (widget.projectId == null) {
+        await projectService.createProject(widget.projectData);
+      } else {
+        await projectService.updateProject(
+          widget.projectId!,
+          widget.projectData,
+        );
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.projectId == null
+                ? 'پروژه با موفقیت به‌صورت پیش‌نویس ذخیره شد.'
+                : 'پروژه با موفقیت ویرایش شد.',
+          ),
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('ذخیره پروژه ناموفق بود: $e')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isSubmitting = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -14,7 +71,7 @@ class ReviewProjectScreen extends StatelessWidget {
         backgroundColor: Colors.white,
         body: Column(
           children: [
-            const AppHeader(isLoggedIn: true),
+            const AppHeader(),
 
             Expanded(
               child: SingleChildScrollView(
@@ -43,30 +100,41 @@ class ReviewProjectScreen extends StatelessWidget {
 
                           const SizedBox(height: 32),
 
-                          _buildInfoCard('عنوان پروژه', projectData['title']),
+                          _buildInfoCard(
+                            'عنوان پروژه',
+                            widget.projectData['title'],
+                          ),
 
                           _buildInfoCard(
                             'توضیحات پروژه',
-                            projectData['description'],
+                            widget.projectData['description'],
                           ),
 
-                          _buildInfoCard('دسته‌بندی', projectData['category']),
+                          _buildInfoCard(
+                            'دسته‌بندی',
+                            widget.projectData['category'],
+                          ),
 
                           _buildInfoCard(
                             'مهارت‌های موردنیاز',
-                            (projectData['skills'] as List).join('، '),
+                            (widget.projectData['skills'] as List).join('، '),
                           ),
 
                           _buildInfoCard(
                             'نوع پرداخت',
-                            projectData['payment'] == 'Fixed'
+                            widget.projectData['payment'] == 'Fixed'
                                 ? 'پرداخت ثابت'
                                 : 'پرداخت ساعتی',
                           ),
 
                           _buildInfoCard(
-                            'محدوده بودجه',
-                            '${projectData['minBudget']} تا ${projectData['maxBudget']} تومان',
+                            widget.projectData['payment'] == 'Hourly'
+                                ? 'نرخ ساعتی'
+                                : 'محدوده بودجه',
+                            widget.projectData['payment'] == 'Hourly'
+                                ? '${widget.projectData['minBudget']} تومان در ساعت'
+                                : '${widget.projectData['minBudget']} تا '
+                                      '${widget.projectData['maxBudget']} تومان',
                           ),
 
                           const SizedBox(height: 32),
@@ -92,15 +160,9 @@ class ReviewProjectScreen extends StatelessWidget {
 
                               Expanded(
                                 child: ElevatedButton(
-                                  onPressed: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'اطلاعات پروژه آماده انتشار است.',
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                  onPressed: isSubmitting
+                                      ? null
+                                      : _submitProject,
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: const Color(0xFF00834B),
                                     foregroundColor: Colors.white,
@@ -109,7 +171,20 @@ class ReviewProjectScreen extends StatelessWidget {
                                       vertical: 18,
                                     ),
                                   ),
-                                  child: const Text('تأیید و انتشار پروژه'),
+                                  child: isSubmitting
+                                      ? const SizedBox(
+                                          height: 20,
+                                          width: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          widget.projectId == null
+                                              ? 'تأیید و ذخیره پیش‌نویس'
+                                              : 'تأیید و ذخیره تغییرات',
+                                        ),
                                 ),
                               ),
                             ],

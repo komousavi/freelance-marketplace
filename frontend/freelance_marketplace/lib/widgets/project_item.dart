@@ -92,6 +92,33 @@ class ProjectItem extends StatelessWidget {
                   'مهارت‌ها: ${project.skills.join('، ')}',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
+                const SizedBox(height: 10),
+
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (project.categories.isNotEmpty)
+                      Chip(
+                        label: Text(
+                          'دسته‌بندی: ${project.categories.join('، ')}',
+                        ),
+                      ),
+
+                    Chip(
+                      label: Text(
+                        project.pricingType == 'Fixed'
+                            ? 'پرداخت ثابت'
+                            : project.pricingType == 'Hourly'
+                            ? 'پرداخت ساعتی'
+                            : project.pricingType,
+                      ),
+                    ),
+
+                    if (project.employerName.isNotEmpty)
+                      Chip(label: Text('کارفرما: ${project.employerName}')),
+                  ],
+                ),
               ],
             ),
           ),
@@ -125,7 +152,7 @@ class ProjectItem extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) =>
-                            ProjectDetailsScreen(project: details),
+                            ProjectDetailsScreen(project: project),
                       ),
                     );
                   },
