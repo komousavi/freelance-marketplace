@@ -74,10 +74,53 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
     });
   }
 
+  Future<void> _deleteProject(Project project) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف پروژه'),
+        content: Text(
+          'آیا از حذف پروژه «${project.title}» مطمئن هستید؟ این عملیات قابل بازگشت نیست.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('حذف پروژه'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _projectService.deleteProject(project.projectId);
+      if (!mounted) return;
+
+      _reloadMyProjects();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('پروژه با موفقیت حذف شد.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
   Future<List<Proposal>> _getProjectProposals(int projectId) {
     return _proposalsFutures.putIfAbsent(
       projectId,
-      () => _projectService.fetchProjectProposals(projectId),
+          () => _projectService.fetchProjectProposals(projectId),
     );
   }
 
@@ -154,20 +197,20 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
                         constraints: const BoxConstraints(maxWidth: 1450),
                         child: isWide
                             ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  SizedBox(width: 260, child: _buildSidebar()),
-                                  const SizedBox(width: 24),
-                                  Expanded(child: _buildMainContent()),
-                                ],
-                              )
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 260, child: _buildSidebar()),
+                            const SizedBox(width: 24),
+                            Expanded(child: _buildMainContent()),
+                          ],
+                        )
                             : Column(
-                                children: [
-                                  _buildSidebar(),
-                                  const SizedBox(height: 24),
-                                  _buildMainContent(),
-                                ],
-                              ),
+                          children: [
+                            _buildSidebar(),
+                            const SizedBox(height: 24),
+                            _buildMainContent(),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -267,7 +310,7 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
           Row(
             children: List.generate(
               sections.length,
-              (index) => Expanded(
+                  (index) => Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: _buildSectionCard(index),
@@ -408,7 +451,7 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
             ),
             const SizedBox(height: 16),
             ...projects.map(
-              (project) => Container(
+                  (project) => Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: _cardDecoration(),
@@ -493,7 +536,7 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
             ),
             const SizedBox(height: 16),
             ...projects.map(
-              (project) => _buildProjectProposalsSection(project),
+                  (project) => _buildProjectProposalsSection(project),
             ),
           ],
         );
@@ -531,63 +574,63 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
                   style: const TextStyle(color: Colors.red),
                 )
               else if ((snapshot.data ?? []).isEmpty)
-                const Text(
-                  'هنوز پیشنهادی برای این پروژه ثبت نشده است.',
-                  style: TextStyle(color: Colors.blueGrey),
-                )
-              else ...[
-                Text(
-                  '${snapshot.data!.length} پیشنهاد دریافت شده',
-                  style: const TextStyle(
-                    color: green,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ...snapshot.data!.map(
-                  (proposal) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(
-                      backgroundColor: lightGreen,
-                      child: Icon(Icons.person, color: green),
+                  const Text(
+                    'هنوز پیشنهادی برای این پروژه ثبت نشده است.',
+                    style: TextStyle(color: Colors.blueGrey),
+                  )
+                else ...[
+                    Text(
+                      '${snapshot.data!.length} پیشنهاد دریافت شده',
+                      style: const TextStyle(
+                        color: green,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    title: Text(
-                      proposal.freelancerFullName.isNotEmpty
-                          ? proposal.freelancerFullName
-                          : proposal.username ?? 'فریلنسر',
-                    ),
-                    subtitle: Text('وضعیت: ${proposal.status}'),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                      color: Colors.blueGrey,
-                    ),
-                    onTap: () async {
-                      final result = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              ProposalDetailsScreen(proposal: proposal),
+                    const SizedBox(height: 8),
+                    ...snapshot.data!.map(
+                          (proposal) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const CircleAvatar(
+                          backgroundColor: lightGreen,
+                          child: Icon(Icons.person, color: green),
                         ),
-                      );
+                        title: Text(
+                          proposal.freelancerFullName.isNotEmpty
+                              ? proposal.freelancerFullName
+                              : proposal.username ?? 'فریلنسر',
+                        ),
+                        subtitle: Text('وضعیت: ${proposal.status}'),
+                        trailing: const Icon(
+                          Icons.arrow_forward_ios,
+                          size: 16,
+                          color: Colors.blueGrey,
+                        ),
+                        onTap: () async {
+                          final result = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) =>
+                                  ProposalDetailsScreen(proposal: proposal),
+                            ),
+                          );
 
-                      if (!mounted) return;
+                          if (!mounted) return;
 
-                      if (result == true) {
-                        setState(() {
-                          _proposalsFutures.remove(project.projectId);
-                        });
-                        _reloadMyProjects();
-                        ScaffoldMessenger.of(this.context).showSnackBar(
-                          const SnackBar(
-                            content: Text('فهرست پیشنهادها به‌روزرسانی شد.'),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
+                          if (result == true) {
+                            setState(() {
+                              _proposalsFutures.remove(project.projectId);
+                            });
+                            _reloadMyProjects();
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              const SnackBar(
+                                content: Text('فهرست پیشنهادها به‌روزرسانی شد.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
             ],
           ),
         );
@@ -731,49 +774,82 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
             ),
           const SizedBox(height: 16),
           if (isDraft)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ElevatedButton.icon(
-                onPressed: () async {
-                  try {
-                    await _projectService.publishProject(project.projectId);
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await _projectService.publishProject(project.projectId);
 
-                    if (!mounted) return;
+                      if (!mounted) return;
 
-                    _reloadMyProjects();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('پروژه با موفقیت منتشر شد.'),
-                      ),
-                    );
-                  } catch (e) {
-                    if (!mounted) return;
+                      _reloadMyProjects();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('پروژه با موفقیت منتشر شد.'),
+                        ),
+                      );
+                    } catch (e) {
+                      if (!mounted) return;
 
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(e.toString())));
-                  }
-                },
-                icon: const Icon(Icons.publish),
-                label: const Text('انتشار پروژه'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: green,
-                  foregroundColor: Colors.white,
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text(e.toString())));
+                    }
+                  },
+                  icon: const Icon(Icons.publish),
+                  label: const Text('انتشار پروژه'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: green,
+                    foregroundColor: Colors.white,
+                  ),
                 ),
-              ),
+                OutlinedButton.icon(
+                  onPressed: () => _openEditProject(project),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('ویرایش پروژه'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: green,
+                    side: const BorderSide(color: green),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _deleteProject(project),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف پروژه'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ),
-          if (canEdit)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: () => _openEditProject(project),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('ویرایش پروژه'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: green,
-                  side: const BorderSide(color: green),
+          if (canEdit && !isDraft)
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _openEditProject(project),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('ویرایش پروژه'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: green,
+                    side: const BorderSide(color: green),
+                  ),
                 ),
-              ),
+                OutlinedButton.icon(
+                  onPressed: () => _deleteProject(project),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف پروژه'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ),
           if (isInProgress)
             Align(
@@ -983,13 +1059,13 @@ class _EmployerDashboardScreenState extends State<EmployerDashboardScreen> {
                         onPressed: _isSavingProfile ? null : _saveProfile,
                         icon: _isSavingProfile
                             ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                             : const Icon(Icons.save),
                         label: const Text('ذخیره تغییرات'),
                         style: ElevatedButton.styleFrom(

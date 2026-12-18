@@ -92,6 +92,11 @@ class ApiClient {
     );
   }
 
+  // DELETE
+  Future<http.Response> delete(String url) async {
+    return _send(_client.delete(Uri.parse(url), headers: headers));
+  }
+
   // بستن ارتباط
   void dispose() {
     _client.close();

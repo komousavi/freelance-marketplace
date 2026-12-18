@@ -53,7 +53,10 @@ class ProjectService {
         throw Exception('فهرست پروژه‌های شما معتبر نیست.');
       }
 
-      return results.map((item) => Project.fromJson(item)).toList();
+      return results
+          .map((item) => Project.fromJson(item))
+          .where((project) => project.status.toLowerCase() != 'cancelled')
+          .toList();
     }
 
     if (data is Map<String, dynamic>) {
@@ -207,6 +210,30 @@ class ProjectService {
     }
 
     throw Exception('ساخت پروژه ناموفق بود.');
+  }
+
+  // حذف پروژه (نیازمند پشتیبانی DELETE در بک‌اند)
+  Future<void> deleteProject(int projectId) async {
+    final csrfResult = await apiClient.getCsrfToken();
+
+    if (csrfResult['statusCode'] != 200) {
+      throw Exception('دریافت CSRF Token ناموفق بود.');
+    }
+
+    final response = await apiClient.delete(
+      '${ApiConfig.projectsUrl}$projectId/',
+    );
+    final data = apiClient.decodeBody(response);
+
+    if (response.statusCode == 200 || response.statusCode == 204) {
+      return;
+    }
+
+    if (data is Map<String, dynamic>) {
+      throw Exception(data['detail'] ?? data.toString());
+    }
+
+    throw Exception('حذف پروژه ناموفق بود.');
   }
 
   // انتشار پروژه ذخیره‌شده به‌صورت پیش‌نویس

@@ -26,7 +26,7 @@ class AppHeader extends StatelessWidget {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (context) => const ProjectsScreen()),
-          (route) => false,
+              (route) => false,
         );
       } else {
         throw Exception('خروج از حساب ناموفق بود.');
@@ -41,10 +41,10 @@ class AppHeader extends StatelessWidget {
   }
 
   Future<void> _openRoleSection(
-    BuildContext context, {
-    required String role,
-    required String roleTitle,
-  }) async {
+      BuildContext context, {
+        required String role,
+        required String roleTitle,
+      }) async {
     if (appState.isLoggedIn && appState.currentRole == role) {
       if (role == 'client') {
         Navigator.push(
@@ -66,7 +66,7 @@ class AppHeader extends StatelessWidget {
         title: Text('ورود به حساب $roleTitle'),
         content: Text(
           'برای ورود به بخش $roleTitle باید با حساب $roleTitle وارد شوید. '
-          'آیا می‌خواهید از حساب فعلی خارج شوید و به صفحه ورود بروید؟',
+              'آیا می‌خواهید از حساب فعلی خارج شوید و به صفحه ورود بروید؟',
         ),
         actions: [
           TextButton(
@@ -158,6 +158,28 @@ class AppHeader extends StatelessWidget {
                 ),
 
                 const SizedBox(width: 40),
+
+                // Home
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ProjectsScreen(),
+                      ),
+                          (route) => false,
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.home_outlined,
+                    size: 18,
+                    color: Colors.black54,
+                  ),
+                  label: const Text(
+                    'خانه',
+                    style: TextStyle(color: Colors.black87, fontSize: 13),
+                  ),
+                ),
 
                 // Navigation links
                 _buildNavItem(
@@ -350,12 +372,12 @@ class AppHeader extends StatelessWidget {
   }
 
   Widget _buildNavItem(
-    BuildContext context,
-    String title,
-    IconData icon, {
-    String? role,
-    String? roleTitle,
-  }) {
+      BuildContext context,
+      String title,
+      IconData icon, {
+        String? role,
+        String? roleTitle,
+      }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: TextButton.icon(

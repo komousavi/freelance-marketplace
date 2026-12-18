@@ -122,20 +122,20 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
                         constraints: const BoxConstraints(maxWidth: 1450),
                         child: isWide
                             ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  SizedBox(width: 260, child: _buildSidebar()),
-                                  const SizedBox(width: 24),
-                                  Expanded(child: _buildMainContent()),
-                                ],
-                              )
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 260, child: _buildSidebar()),
+                            const SizedBox(width: 24),
+                            Expanded(child: _buildMainContent()),
+                          ],
+                        )
                             : Column(
-                                children: [
-                                  _buildSidebar(),
-                                  const SizedBox(height: 24),
-                                  _buildMainContent(),
-                                ],
-                              ),
+                          children: [
+                            _buildSidebar(),
+                            const SizedBox(height: 24),
+                            _buildMainContent(),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -156,7 +156,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
         Row(
           children: List.generate(
             sections.length,
-            (index) => Expanded(
+                (index) => Expanded(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6),
                 child: _buildSectionCard(index),
@@ -358,7 +358,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
                     spacing: 8,
                     children: List.generate(
                       filters.length,
-                      (index) => _buildFilterButton(filters[index], index),
+                          (index) => _buildFilterButton(filters[index], index),
                     ),
                   ),
                 ],
@@ -411,6 +411,40 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
     );
   }
 
+  Future<void> _openWorkspaceForProposal(Proposal proposal) async {
+    final projectId = proposal.projectId;
+    if (projectId == null) return;
+
+    try {
+      final project = await _projectService.fetchProjectById(projectId);
+      if (!mounted) return;
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProjectWorkspaceScreen(
+            project: project,
+            isFreelancer: true,
+          ),
+        ),
+      );
+
+      if (mounted) {
+        _refreshAcceptedProjects();
+        setState(_loadMyProposals);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'ورود به فضای کاری ناموفق بود: $e',
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _buildProposalItem(Proposal proposal) {
     late Color statusColor;
     late String statusTitle;
@@ -441,7 +475,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
     final amountText = amount == null
         ? 'قیمت ثبت نشده'
         : '${amount.toStringAsFixed(0)} تومان'
-              '${proposal.proposedHourlyPrice != null ? ' در ساعت' : ''}';
+        '${proposal.proposedHourlyPrice != null ? ' در ساعت' : ''}';
 
     final days = proposal.estimatedDays == null
         ? 'مدت نامشخص'
@@ -485,6 +519,16 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
               ),
             ),
           ),
+          if (proposal.status == 'Accepted' && proposal.projectId != null)
+            OutlinedButton.icon(
+              onPressed: () => _openWorkspaceForProposal(proposal),
+              icon: const Icon(Icons.work_outline, size: 18),
+              label: const Text('ورود به فضای کاری'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: green,
+                side: const BorderSide(color: green),
+              ),
+            ),
         ],
       ),
     );
@@ -657,13 +701,13 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
                         style: _greenButtonStyle(),
                         child: _isSavingProfile
                             ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                             : const Text('ذخیره تغییرات'),
                       ),
                       const SizedBox(width: 12),
@@ -685,12 +729,12 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
   }
 
   Widget _buildProfileField(
-    String label,
-    TextEditingController controller, {
-    bool enabled = true,
-    int maxLines = 1,
-    String? Function(String?)? validator,
-  }) {
+      String label,
+      TextEditingController controller, {
+        bool enabled = true,
+        int maxLines = 1,
+        String? Function(String?)? validator,
+      }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: TextFormField(
@@ -762,24 +806,24 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
                   onSelected: !_isEditingProfile
                       ? null
                       : (selected) {
-                          setState(() {
-                            if (selected) {
-                              if (_selectedSkills.length < 15) {
-                                _selectedSkills.add(skill.skillId);
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'حداکثر می‌توانید ۱۵ مهارت انتخاب کنید.',
-                                    ),
-                                  ),
-                                );
-                              }
-                            } else {
-                              _selectedSkills.remove(skill.skillId);
-                            }
-                          });
-                        },
+                    setState(() {
+                      if (selected) {
+                        if (_selectedSkills.length < 15) {
+                          _selectedSkills.add(skill.skillId);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'حداکثر می‌توانید ۱۵ مهارت انتخاب کنید.',
+                              ),
+                            ),
+                          );
+                        }
+                      } else {
+                        _selectedSkills.remove(skill.skillId);
+                      }
+                    });
+                  },
                   selectedColor: lightGreen,
                   checkmarkColor: green,
                 );
@@ -913,7 +957,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
     final proposals = await _projectService.fetchMyProposals();
 
     final acceptedProposals = proposals.where(
-      (proposal) => proposal.status == 'Accepted',
+          (proposal) => proposal.status == 'Accepted',
     );
 
     final projectIds = acceptedProposals
@@ -923,7 +967,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
 
     return Future.wait(
       projectIds.map(
-        (projectId) => _projectService.fetchProjectById(projectId),
+            (projectId) => _projectService.fetchProjectById(projectId),
       ),
     );
   }
@@ -1021,7 +1065,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
               ),
               const SizedBox(height: 16),
               ...projects.map(
-                (project) => Container(
+                    (project) => Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -1120,7 +1164,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
             builder: (context, snapshot) {
               final name = snapshot.hasData
                   ? '${snapshot.data!.firstName} ${snapshot.data!.lastName}'
-                        .trim()
+                  .trim()
                   : 'فریلنسر';
 
               return Text(
@@ -1156,7 +1200,7 @@ class _FreelancerDashboardScreenState extends State<FreelancerDashboardScreen> {
 
           _buildSidebarItem(Icons.folder_outlined, 'پروژه‌های من', 0),
           _buildSidebarItem(Icons.notifications_none, 'اطلاعیه‌ها', 1),
-          _buildSidebarItem(Icons.mail_outline, 'پیام‌ها', 2),
+          _buildSidebarItem(Icons.workspaces_outline, 'پیام‌ها و فضای کاری', 2),
           _buildSidebarItem(Icons.person_outline, 'حساب', 3),
           _buildSidebarItem(Icons.settings_outlined, 'تنظیمات', 4),
 

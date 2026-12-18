@@ -112,8 +112,8 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
 
     try {
       return proposals.firstWhere(
-        (proposal) =>
-            proposal.status.toLowerCase() == 'accepted' &&
+            (proposal) =>
+        proposal.status.toLowerCase() == 'accepted' &&
             (!widget.isFreelancer ||
                 proposal.projectId == widget.project.projectId),
       );
@@ -152,46 +152,52 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
           ),
           const SizedBox(height: 16),
         ],
-        Expanded(
-          child: FutureBuilder<List<Submission>>(
-            future: _submissionsFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
+        FutureBuilder<List<Submission>>(
+          future: _submissionsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(
                   child: CircularProgressIndicator(color: green),
-                );
-              }
+                ),
+              );
+            }
 
-              if (snapshot.hasError) {
-                return Center(
-                  child: Text(
-                    'دریافت تحویل‌ها ناموفق بود:\n${snapshot.error}',
-                    textAlign: TextAlign.center,
-                  ),
-                );
-              }
+            if (snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'دریافت تحویل‌ها ناموفق بود:\n${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
 
-              final submissions = snapshot.data ?? [];
+            final submissions = snapshot.data ?? [];
 
-              if (submissions.isEmpty) {
-                return const Center(
+            if (submissions.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(
                   child: Text(
                     'هنوز تحویلی برای این پروژه ثبت نشده است.',
                     style: TextStyle(color: Colors.blueGrey),
                   ),
-                );
-              }
-
-              return ListView.separated(
-                itemCount: submissions.length,
-                padding: const EdgeInsets.only(bottom: 12),
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  return _buildSubmissionCard(submissions[index]);
-                },
+                ),
               );
-            },
-          ),
+            }
+
+            return Column(
+              children: [
+                for (int index = 0; index < submissions.length; index++) ...[
+                  _buildSubmissionCard(submissions[index]),
+                  if (index != submissions.length - 1)
+                    const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
         ),
       ],
     );
@@ -445,27 +451,22 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1000),
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         _buildProjectInfo(),
                         const SizedBox(height: 20),
-
                         _buildTabs(),
                         const SizedBox(height: 16),
-
-                        Expanded(
-                          child: _selectedTab == 0
-                              ? _buildMessagesList()
-                              : _buildSubmissionsList(),
-                        ),
-
                         if (_selectedTab == 0) ...[
+                          _buildMessagesList(),
                           const SizedBox(height: 16),
                           _buildMessageComposer(),
-                        ],
+                        ] else
+                          _buildSubmissionsList(),
                       ],
                     ),
                   ),
@@ -623,8 +624,8 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
               final freelancerName = widget.isFreelancer
                   ? (appState.currentUsername ?? 'فریلنسر')
                   : (proposal.freelancerFullName.isNotEmpty
-                        ? proposal.freelancerFullName
-                        : proposal.username ?? 'نامشخص');
+                  ? proposal.freelancerFullName
+                  : proposal.username ?? 'نامشخص');
 
               return Padding(
                 padding: const EdgeInsets.only(top: 18),
@@ -854,66 +855,72 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
           );
         }
 
-        return ListView.separated(
-          itemCount: messages.length,
+        return Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          separatorBuilder: (context, index) => const SizedBox(height: 16),
-          itemBuilder: (context, index) {
-            final message = messages[index];
+          child: Column(
+            children: [
+              for (int index = 0; index < messages.length; index++) ...[
+                _buildMessageBubble(messages[index]),
+                if (index != messages.length - 1)
+                  const SizedBox(height: 16),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
 
-            final isMine = message.senderUsername == appState.currentUsername;
+  Widget _buildMessageBubble(Message message) {
+    final isMine = message.senderUsername == appState.currentUsername;
 
-            return Align(
-              alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 650),
-                child: Container(
-                  width: MediaQuery.of(context).size.width * 0.75,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: isMine ? lightGreen : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isMine ? 'شما' : message.senderUsername,
-                        style: const TextStyle(
-                          color: green,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        message.messageText,
-                        style: const TextStyle(
-                          color: textColor,
-                          fontSize: 14,
-                          height: 1.6,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          message.sentAt,
-                          style: const TextStyle(
-                            color: Colors.blueGrey,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                    ],
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 650),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isMine ? lightGreen : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isMine ? 'شما' : message.senderUsername,
+                style: const TextStyle(
+                  color: green,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message.messageText,
+                style: const TextStyle(
+                  color: textColor,
+                  fontSize: 14,
+                  height: 1.6,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  message.sentAt,
+                  style: const TextStyle(
+                    color: Colors.blueGrey,
+                    fontSize: 10,
                   ),
                 ),
               ),
-            );
-          },
-        );
-      },
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -963,13 +970,13 @@ class _ProjectWorkspaceScreenState extends State<ProjectWorkspaceScreen> {
               ),
               child: _isSending
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
                   : const Icon(Icons.send_rounded),
             ),
           ),
