@@ -1,4 +1,5 @@
 
+import email
 from hashlib import sha256
 
 from django.db import connection, transaction, IntegrityError
@@ -46,7 +47,7 @@ class RegisterView(APIView):
                     username__iexact=data["username"]
                 ).exists():
                     return Response(
-                        {"username": "This username is already taken."},
+                        {"username": "این نام کاربری قبلاً انتخاب شده است."},
                         status=status.HTTP_409_CONFLICT
                     )
 
@@ -55,25 +56,33 @@ class RegisterView(APIView):
                     email__iexact=data["email"]
                 ).exists():
                     return Response(
-                        {"email": "This email is already registered."},
+                        {"email": "این ایمیل قبلاً ثبت‌نام شده است."},
                         status=status.HTTP_409_CONFLICT
                     )
 
-                # Find the requested role
-                try:
-                    role = Role.objects.get(
-                        role_name__iexact=data["role"]
-                    )
-                except Role.DoesNotExist:
-                    return Response(
-                        {
-                            "role": (
-                                "Selected role does not exist "
-                                "in the database."
-                            )
-                        },
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+                # A regular account may act as a client, a freelancer,
+                # or both. The database already models this through the
+                # user_roles many-to-many relation.
+                requested_roles = (
+                    ["client", "freelancer"]
+                    if data["role"] == "both"
+                    else [data["role"]]
+                )
+                roles = []
+                for role_name in requested_roles:
+                    try:
+                        roles.append(Role.objects.get(
+                            role_name__iexact=role_name
+                        ))
+                    except Role.DoesNotExist:
+                        return Response(
+                            {
+                                "role": (
+                                    "نقش انتخاب‌شده در سامانه تعریف نشده است."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
 
                 # Hash password
                 password_hash = hash_password(data["password"])
@@ -84,7 +93,7 @@ class RegisterView(APIView):
                 user = User.objects.create(
                     username=data["username"],
                     email=data["email"],
-                    phonenumber=data["phonenumber"],
+                    phonenumber=data.get("phonenumber") or None,
                     password_hash=password_hash,
                     first_name=data["first_name"],
                     last_name=data["last_name"],
@@ -93,31 +102,34 @@ class RegisterView(APIView):
                     last_updated_at=current_time
                 )
 
-                # Assign role to user
+                # Assign every selected role and create its matching profile.
                 with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        INSERT INTO user_roles (user_id, role_id)
-                        VALUES (%s, %s)
-                        """,
-                        [user.user_id, role.role_id]
-                    )
+                    for role in roles:
+                        cursor.execute(
+                            """
+                            INSERT INTO user_roles (user_id, role_id)
+                            VALUES (%s, %s)
+                            """,
+                            [user.user_id, role.role_id]
+                        )
 
-                # Create an empty profile based on the role
-                if data["role"] == "client":
+                if "client" in requested_roles:
                     ClientProfile.objects.create(user=user)
-
-                elif data["role"] == "freelancer":
+                if "freelancer" in requested_roles:
                     FreelancerProfile.objects.create(user=user)
 
                 return Response(
                     {
-                        "detail": "Registration successful.",
+                        "detail": "ثبت‌نام با موفقیت انجام شد.",
                         "user": {
                             "user_id": user.user_id,
                             "username": user.username,
                             "email": user.email,
-                            "role": role.role_name
+                            "role": (
+                                "both" if data["role"] == "both"
+                                else roles[0].role_name
+                            ),
+                            "roles": [role.role_name for role in roles]
                         }
                     },
                     status=status.HTTP_201_CREATED
@@ -126,7 +138,7 @@ class RegisterView(APIView):
         except IntegrityError:
             return Response(
                 {
-                    "detail": "Username or email already exists."
+                    "detail": "این نام کاربری یا ایمیل قبلاً ثبت شده است."
                 },
                 status=status.HTTP_409_CONFLICT
             )
@@ -153,7 +165,7 @@ class LoginView(APIView):
             or not password
         ):
             return Response(
-                {"detail": "Username and password are required."},
+                {"detail":  "وارد کردن نام کاربری و رمز عبور الزامی است."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -176,8 +188,8 @@ class LoginView(APIView):
             return Response(
                 {
                     "detail": (
-                        "Too many failed attempts. "
-                        "Try again in 5 minutes."
+                        "تعداد تلاش‌های ناموفق شما بیش از حد مجاز است. "
+                        "لطفاً ۵ دقیقه دیگر دوباره تلاش کنید."
                     )
                 },
                 status=status.HTTP_429_TOO_MANY_REQUESTS
@@ -200,15 +212,15 @@ class LoginView(APIView):
                 return Response(
                     {
                         "detail": (
-                            "Too many failed attempts. "
-                            "Try again in 5 minutes."
+                            "تعداد تلاش‌های ناموفق شما بیش از حد مجاز است. "
+                            "لطفاً ۵ دقیقه دیگر دوباره تلاش کنید."
                         )
                     },
                     status=status.HTTP_429_TOO_MANY_REQUESTS
                 )
 
             return Response(
-                {"detail": "Invalid username or password."},
+                {"detail": "نام کاربری یا رمز عبور اشتباه است."},
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
@@ -221,11 +233,15 @@ class LoginView(APIView):
         request.session["marketplace_user_id"] = authenticated_user["user_id"]
 
         request.session["marketplace_password_version"] = sha256(
-            user[3].encode("utf-8")
+            authenticated_user["password_hash"].encode("utf-8")
         ).hexdigest()
 
         return Response(
-            authenticated_user,
+            {
+                "user_id": authenticated_user["user_id"],
+                "username": authenticated_user["username"],
+                "email": authenticated_user["email"]
+            },
             status=status.HTTP_200_OK
         )
 
@@ -258,7 +274,8 @@ class LoginView(APIView):
             return {
                 "user_id": user_id,
                 "username": username,
-                "email": email
+                "email": email,
+                "password_hash": saved_password_hash
             }
 
         return None

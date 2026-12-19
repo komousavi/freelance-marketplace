@@ -33,7 +33,10 @@ class RegisterSerializer(serializers.Serializer):
 
     phonenumber = serializers.CharField(
         max_length=20,
-        trim_whitespace=True
+        trim_whitespace=True,
+        required=False,
+        allow_blank=True,
+        default="",
     )
 
     password = serializers.CharField(
@@ -56,12 +59,12 @@ class RegisterSerializer(serializers.Serializer):
 
         if attrs["password"] != attrs["confirm_password"]:
             raise serializers.ValidationError({
-                "confirm_password": "Passwords do not match."
+                "confirm_password": "رمز عبور و تکرار آن مطابقت ندارند."
             })
 
         attrs["username"] = attrs["username"].strip().lower()
         attrs["email"] = attrs["email"].strip().lower()
-        attrs["phonenumber"] = attrs["phonenumber"].strip()
+        attrs["phonenumber"] = attrs.get("phonenumber", "").strip()
         attrs["first_name"] = attrs["first_name"].strip()
         attrs["last_name"] = attrs["last_name"].strip()
         attrs["role"] = attrs["role"].strip().lower()

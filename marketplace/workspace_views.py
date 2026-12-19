@@ -3,9 +3,16 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from rest_framework import status
-from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.parsers import (
+    JSONParser,
+    FormParser,
+    MultiPartParser,
+)
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 
 from accounts.authentication import MarketplaceSessionAuthentication
 from accounts.permissions import (
@@ -51,7 +58,7 @@ def get_workspace(project_id, lock=False):
 
     if project is None:
         return None, None, Response(
-            {"detail": "Project not found."},
+            {"detail": "پروژه موردنظر پیدا نشد."},
             status=status.HTTP_404_NOT_FOUND,
         )
 
@@ -66,8 +73,8 @@ def get_workspace(project_id, lock=False):
         return None, None, Response(
             {
                 "detail": (
-                    "Workspace is available only after "
-                    "a proposal has been accepted."
+                    "فضای کاری پروژه فقط پس از پذیرش "
+                    "یک پیشنهاد در دسترس خواهد بود."
                 )
             },
             status=status.HTTP_409_CONFLICT,
@@ -81,7 +88,6 @@ def is_workspace_member(request, project, accepted_proposal):
     user_id = getattr(request.user, "user_id", None)
 
     client_user_id = project.client.user_id
-
     freelancer_user_id = accepted_proposal.freelancer.user_id
 
     return user_id in (
@@ -95,7 +101,7 @@ def workspace_access_denied():
     return Response(
         {
             "detail": (
-                "You do not have access to this project's workspace."
+                "شما اجازه دسترسی به فضای کاری این پروژه را ندارید."
             )
         },
         status=status.HTTP_403_FORBIDDEN,
@@ -116,6 +122,75 @@ class WorkspaceAPIView(APIView):
         IsMarketplaceAuthenticated,
         IsNotAdmin,
     ]
+
+
+# =====================================================
+# WORKSPACE DETAILS API
+# =====================================================
+
+class ProjectWorkspaceDetailView(WorkspaceAPIView):
+
+    def get(self, request, project_id):
+
+        project, accepted_proposal, error = get_workspace(
+            project_id
+        )
+
+        if error:
+            return error
+
+        if not is_workspace_member(
+            request,
+            project,
+            accepted_proposal,
+        ):
+            return workspace_access_denied()
+
+        client_user = project.client.user
+        freelancer_profile = accepted_proposal.freelancer
+        freelancer_user = freelancer_profile.user
+
+        is_client = (
+            client_user.user_id == request.user.user_id
+        )
+
+        return Response({
+            "project": {
+                "project_id": project.project_id,
+                "title": project.title,
+                "description": project.description,
+                "status": project.status,
+                "pricing_type": project.pricing_type,
+                "budget_min": project.budget_min,
+                "budget_max": project.budget_max,
+                "deadline": project.deadline,
+                "created_at": project.created_at,
+                "updated_at": project.updated_at,
+            },
+            "client": {
+                "user_id": client_user.user_id,
+                "username": client_user.username,
+                "first_name": client_user.first_name,
+                "last_name": client_user.last_name,
+            },
+            "freelancer": {
+                "user_id": freelancer_user.user_id,
+                "username": freelancer_user.username,
+                "first_name": freelancer_user.first_name,
+                "last_name": freelancer_user.last_name,
+                "headline": freelancer_profile.headline,
+            },
+            "accepted_proposal": {
+                "proposal_id": accepted_proposal.proposal_id,
+                "proposed_price": accepted_proposal.proposed_price,
+                "proposed_hourly_price": accepted_proposal.proposed_hourly_price,
+                "estimated_days": accepted_proposal.estimated_days,
+                "submitted_at": accepted_proposal.submitted_at,
+            },
+            "current_user_role": (
+                "client" if is_client else "freelancer"
+            ),
+        })
 
 
 # =====================================================
@@ -196,8 +271,8 @@ class ProjectMessagesView(WorkspaceAPIView):
             return Response(
                 {
                     "detail": (
-                        "Messages cannot be sent "
-                        "for this project's current status."
+                        "با توجه به وضعیت فعلی پروژه، "
+                        "امکان ارسال پیام وجود ندارد."
                     )
                 },
                 status=status.HTTP_409_CONFLICT,
@@ -209,8 +284,20 @@ class ProjectMessagesView(WorkspaceAPIView):
             message_text=serializer.validated_data["message_text"],
         )
 
+        message_data = MessageReadSerializer(message).data
+
+        channel_layer = get_channel_layer()
+
+        async_to_sync(channel_layer.group_send)(
+            f"project_chat_{project_id}",
+            {
+                "type": "chat_message",
+                "message": message_data,
+            },
+        )
+
         return Response(
-            MessageReadSerializer(message).data,
+            message_data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -243,7 +330,7 @@ class MarkProjectMessagesReadView(WorkspaceAPIView):
         )
 
         return Response({
-            "detail": "Messages marked as read.",
+            "detail": "پیام‌ها با موفقیت به‌عنوان خوانده‌شده علامت‌گذاری شدند.",
             "updated_count": updated_count,
         })
 
@@ -253,6 +340,12 @@ class MarkProjectMessagesReadView(WorkspaceAPIView):
 # =====================================================
 
 class ProjectSubmissionsView(WorkspaceAPIView):
+
+    parser_classes = [
+        JSONParser,
+        FormParser,
+        MultiPartParser,
+    ]
 
     def get(self, request, project_id):
 
@@ -283,6 +376,7 @@ class ProjectSubmissionsView(WorkspaceAPIView):
             "results": SubmissionReadSerializer(
                 submissions,
                 many=True,
+                context={"request": request},
             ).data
         })
 
@@ -325,18 +419,19 @@ class ProjectSubmissionsView(WorkspaceAPIView):
                     return Response(
                         {
                             "detail": (
-                                "Only the selected freelancer "
-                                "can submit project work."
+                                "فقط فریلنسر منتخب پروژه "
+                                "می‌تواند نتیجه کار را ارسال کند."
                             )
                         },
                         status=status.HTTP_403_FORBIDDEN,
                     )
 
-                latest_submission = Submission.objects.select_for_update().filter(
-                    project=project
-                ).order_by(
-                    "-version_number"
-                ).first()
+                latest_submission = (
+                    Submission.objects.select_for_update()
+                    .filter(project=project)
+                    .order_by("-version_number")
+                    .first()
+                )
 
                 if project.status == Project.Status.IN_PROGRESS:
 
@@ -344,8 +439,8 @@ class ProjectSubmissionsView(WorkspaceAPIView):
                         return Response(
                             {
                                 "detail": (
-                                    "A submission already exists. "
-                                    "Wait for the employer's decision."
+                                    "قبلاً یک نسخه از کار ارسال شده است. "
+                                    "لطفاً منتظر تصمیم کارفرما بمانید."
                                 )
                             },
                             status=status.HTTP_409_CONFLICT,
@@ -363,8 +458,7 @@ class ProjectSubmissionsView(WorkspaceAPIView):
                         return Response(
                             {
                                 "detail": (
-                                    "The previous submission "
-                                    "is not awaiting revision."
+                                    "نسخه قبلی در انتظار اصلاح نیست."
                                 )
                             },
                             status=status.HTTP_409_CONFLICT,
@@ -378,8 +472,8 @@ class ProjectSubmissionsView(WorkspaceAPIView):
                     return Response(
                         {
                             "detail": (
-                                "Submission is not allowed "
-                                "for this project's current status."
+                                "با توجه به وضعیت فعلی پروژه، "
+                                "امکان ارسال نتیجه کار وجود ندارد."
                             )
                         },
                         status=status.HTTP_409_CONFLICT,
@@ -406,15 +500,18 @@ class ProjectSubmissionsView(WorkspaceAPIView):
             return Response(
                 {
                     "detail": (
-                        "Submission could not be saved "
-                        "because of a database constraint."
+                        "ذخیره نتیجه کار به دلیل محدودیت "
+                        "پایگاه داده امکان‌پذیر نبود."
                     )
                 },
                 status=status.HTTP_409_CONFLICT,
             )
 
         return Response(
-            SubmissionReadSerializer(submission).data,
+            SubmissionReadSerializer(
+                submission,
+                context={"request": request},
+            ).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -445,7 +542,7 @@ class SubmissionDecisionView(WorkspaceAPIView):
 
         if submission_ref is None:
             return Response(
-                {"detail": "Submission not found."},
+                {"detail": "نتیجه ارسالی موردنظر پیدا نشد."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -460,14 +557,18 @@ class SubmissionDecisionView(WorkspaceAPIView):
                 if error:
                     return error
 
-                submission = Submission.objects.select_for_update().filter(
-                    submission_id=submission_id,
-                    project=project,
-                ).first()
+                submission = (
+                    Submission.objects.select_for_update()
+                    .filter(
+                        submission_id=submission_id,
+                        project=project,
+                    )
+                    .first()
+                )
 
                 if submission is None:
                     return Response(
-                        {"detail": "Submission not found."},
+                        {"detail": "نتیجه ارسالی موردنظر پیدا نشد."},
                         status=status.HTTP_404_NOT_FOUND,
                     )
 
@@ -478,8 +579,8 @@ class SubmissionDecisionView(WorkspaceAPIView):
                     return Response(
                         {
                             "detail": (
-                                "Only the employer who owns "
-                                "this project can review submissions."
+                                "فقط کارفرمای صاحب پروژه "
+                                "می‌تواند نتیجه کار را بررسی کند."
                             )
                         },
                         status=status.HTTP_403_FORBIDDEN,
@@ -499,8 +600,8 @@ class SubmissionDecisionView(WorkspaceAPIView):
                     return Response(
                         {
                             "detail": (
-                                "Only the latest submission "
-                                "can be reviewed."
+                                "فقط آخرین نسخه ارسال‌شده "
+                                "قابل بررسی است."
                             )
                         },
                         status=status.HTTP_409_CONFLICT,
@@ -514,8 +615,8 @@ class SubmissionDecisionView(WorkspaceAPIView):
                     return Response(
                         {
                             "detail": (
-                                "Only Submitted work "
-                                "can be reviewed."
+                                "فقط نتیجه کاری که در وضعیت "
+                                "ارسال‌شده قرار دارد قابل بررسی است."
                             )
                         },
                         status=status.HTTP_409_CONFLICT,
@@ -569,8 +670,8 @@ class SubmissionDecisionView(WorkspaceAPIView):
             return Response(
                 {
                     "detail": (
-                        "The decision could not be saved "
-                        "because of a database constraint."
+                        "ثبت تصمیم به دلیل محدودیت "
+                        "پایگاه داده امکان‌پذیر نبود."
                     )
                 },
                 status=status.HTTP_409_CONFLICT,
@@ -578,12 +679,13 @@ class SubmissionDecisionView(WorkspaceAPIView):
 
         return Response({
             "detail": (
-                "Submission approved successfully."
+                "نتیجه کار با موفقیت تأیید شد."
                 if action == "approve"
-                else "Revision requested successfully."
+                else "درخواست اصلاح با موفقیت ثبت شد."
             ),
             "submission": SubmissionReadSerializer(
-                submission
+                submission,
+                context={"request": request},
             ).data,
             "project_status": project.status,
         })
@@ -657,8 +759,7 @@ class ProjectReviewsView(WorkspaceAPIView):
             return Response(
                 {
                     "detail": (
-                        "Reviews can only be submitted "
-                        "after project completion."
+                        "ثبت نظر فقط پس از تکمیل پروژه امکان‌پذیر است."
                     )
                 },
                 status=status.HTTP_409_CONFLICT,
@@ -692,8 +793,7 @@ class ProjectReviewsView(WorkspaceAPIView):
             return Response(
                 {
                     "detail": (
-                        "You have already reviewed "
-                        "this project."
+                        "شما قبلاً برای این پروژه نظر ثبت کرده‌اید."
                     )
                 },
                 status=status.HTTP_409_CONFLICT,

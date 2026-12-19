@@ -338,6 +338,11 @@ class Message(models.Model):
 # SUBMISSION
 # =====================================================
 
+
+# =====================================================
+# SUBMISSION
+# =====================================================
+
 class Submission(models.Model):
 
     class Status(models.TextChoices):
@@ -369,6 +374,12 @@ class Submission(models.Model):
     title = models.CharField(max_length=200)
 
     description = models.TextField()
+
+    uploaded_file = models.FileField(
+        upload_to="submissions/%Y/%m/",
+        null=True,
+        blank=True,
+    )
 
     file_url = models.TextField(
         null=True,
@@ -427,9 +438,20 @@ class Submission(models.Model):
 
             models.CheckConstraint(
                 condition=(
-                    (Q(file_url__isnull=False) & ~Q(file_url=""))
+                    (
+                        Q(uploaded_file__isnull=False)
+                        & ~Q(uploaded_file="")
+                    )
                     |
-                    (Q(external_link__isnull=False) & ~Q(external_link=""))
+                    (
+                        Q(file_url__isnull=False)
+                        & ~Q(file_url="")
+                    )
+                    |
+                    (
+                        Q(external_link__isnull=False)
+                        & ~Q(external_link="")
+                    )
                 ),
                 name="submission_must_have_file_or_link",
             ),
@@ -450,18 +472,19 @@ class Review(models.Model):
 
     review_id = models.AutoField(primary_key=True)
 
+    rating = models.PositiveSmallIntegerField()
+
+    comment = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
     project = models.ForeignKey(
         Project,
         on_delete=models.CASCADE,
         db_column="project_id",
         related_name="reviews",
-    )
-
-    reviewer = models.ForeignKey(
-        User,
-        on_delete=models.PROTECT,
-        db_column="reviewer_user_id",
-        related_name="written_reviews",
     )
 
     reviewee = models.ForeignKey(
@@ -471,14 +494,11 @@ class Review(models.Model):
         related_name="received_reviews",
     )
 
-    rating = models.PositiveSmallIntegerField()
-
-    comment = models.TextField(
-        blank=True,
-    )
-
-    created_at = models.DateTimeField(
-        auto_now_add=True,
+    reviewer = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        db_column="reviewer_user_id",
+        related_name="written_reviews",
     )
 
     class Meta:
@@ -492,7 +512,7 @@ class Review(models.Model):
             ),
 
             models.CheckConstraint(
-                condition=~Q(reviewer=models.F("reviewee")),
+                condition=~Q(reviewer= models.F("reviewee")),
                 name="reviewer_cannot_review_self",
             ),
 
@@ -503,4 +523,4 @@ class Review(models.Model):
         ]
 
     def __str__(self):
-        return f"Review {self.review_id} - {self.rating}/5"
+        return f"Review {self.review_id} - Rating {self.rating}"

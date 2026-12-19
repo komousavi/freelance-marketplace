@@ -6,7 +6,7 @@ import secrets
 from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import connection, transaction
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -18,7 +18,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.authentication import MarketplaceSessionAuthentication
-from accounts.models import User, UserRole
+from accounts.models import (
+    ClientProfile,
+    FreelancerProfile,
+    Role,
+    User,
+    UserRole,
+)
 from accounts.password_hash import hash_password, verify_password
 from accounts.permissions import IsMarketplaceAuthenticated
 from accounts.validators import validate_password_value
@@ -82,7 +88,6 @@ def _is_rate_limited(key, limit=RATE_LIMIT):
         )
         cache.delete(attempts_key)
         return True
-
     return False
 
 
@@ -150,8 +155,8 @@ def _invalid_reset_token_response():
     return Response(
         {
             "token": (
-                "This reset link is invalid, expired "
-                "or already used."
+                "لینک بازیابی رمز عبور نامعتبر است، "
+                "منقضی شده یا قبلاً استفاده شده است."
             )
         },
         status=status.HTTP_400_BAD_REQUEST,
@@ -192,20 +197,31 @@ class SessionLoginView(APIView):
             or not password
         ):
             return Response(
-                {
-                    "detail": (
-                        "Email and password are required."
-                    )
-                },
+                {"detail": "Email and password are required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        role_was_provided = "role" in request.data
+        requested_role = request.data.get("role")
+
+        if role_was_provided:
+            if not isinstance(requested_role, str):
+                return Response(
+                    {"detail": "Role must be client or freelancer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            requested_role = requested_role.strip().lower()
+
+            if requested_role not in ("client", "freelancer"):
+                return Response(
+                    {"detail": "Role must be client or freelancer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         email = email.strip().lower()
 
-        rate_key = _rate_limit_key(
-            "login",
-            email,
-        )
+        rate_key = _rate_limit_key("login", email)
 
         if cache.get(f"{rate_key}:lock"):
             return self.too_many_requests()
@@ -217,10 +233,7 @@ class SessionLoginView(APIView):
         valid_login = (
             user is not None
             and user.account_status == "Active"
-            and verify_password(
-                password,
-                user.password_hash,
-            )
+            and verify_password(password, user.password_hash)
         )
 
         if not valid_login:
@@ -228,25 +241,103 @@ class SessionLoginView(APIView):
                 return self.too_many_requests()
 
             return Response(
-                {
-                    "detail": (
-                        "Invalid email or password."
-                    )
-                },
+                {"detail": "Invalid email or password."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        active_role = None
+
+        with transaction.atomic():
+            locked_user = User.objects.select_for_update().filter(
+                user_id=user.user_id
+            ).first()
+
+            if locked_user is None:
+                return Response(
+                    {"detail": "User account was not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            roles = _user_roles(locked_user)
+            normalized_roles = {name.strip().lower() for name in roles}
+
+            is_admin = (
+                "admin" in normalized_roles
+                or "master admin" in normalized_roles
+            )
+
+            marketplace_roles = normalized_roles.intersection(
+                {"client", "freelancer"}
+            )
+
+            if role_was_provided:
+                if is_admin:
+                    return Response(
+                        {"detail": "Admin accounts cannot switch marketplace roles."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+                role_name = (
+                    "Client" if requested_role == "client" else "Freelancer"
+                )
+
+                role_object = Role.objects.filter(
+                    role_name__iexact=role_name
+                ).first()
+
+                if role_object is None:
+                    return Response(
+                        {"detail": "Requested role is not configured."},
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    )
+
+                if requested_role not in marketplace_roles:
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            """
+                            INSERT INTO user_roles (user_id, role_id)
+                            VALUES (%s, %s)
+                            """,
+                            [locked_user.user_id, role_object.role_id],
+                        )
+
+                if requested_role == "client":
+                    ClientProfile.objects.get_or_create(
+                        user_id=locked_user.user_id
+                    )
+                else:
+                    FreelancerProfile.objects.get_or_create(
+                        user_id=locked_user.user_id
+                    )
+
+                active_role = requested_role
+
+            else:
+                if len(marketplace_roles) > 1:
+                    return Response(
+                        {
+                            "detail": (
+                                "This account has multiple marketplace roles. "
+                                "Please specify the role."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if not is_admin and len(marketplace_roles) == 1:
+                    active_role = next(iter(marketplace_roles))
 
         _clear_rate_limit(rate_key)
 
         request.session.flush()
 
-        request.session["marketplace_user_id"] = (
-            user.user_id
+        request.session["marketplace_user_id"] = locked_user.user_id
+        request.session["marketplace_password_version"] = (
+            _password_version(locked_user)
         )
 
-        request.session["marketplace_password_version"] = (
-            _password_version(user)
-        )
+        if active_role is not None:
+            request.session["marketplace_active_role"] = active_role
 
         request.session.cycle_key()
 
@@ -254,23 +345,26 @@ class SessionLoginView(APIView):
             {
                 "detail": "Login successful.",
                 "user": {
-                    "user_id": user.user_id,
-                    "username": user.username,
-                    "email": user.email,
-                    "first_name": user.first_name,
-                    "last_name": user.last_name,
-                    "roles": _user_roles(user),
+                    "user_id": locked_user.user_id,
+                    "username": locked_user.username,
+                    "email": locked_user.email,
+                    "first_name": locked_user.first_name,
+                    "last_name": locked_user.last_name,
+                    "roles": _user_roles(locked_user),
+                    "active_role": active_role,
                 },
             },
             status=status.HTTP_200_OK,
         )
+
 
     @staticmethod
     def too_many_requests():
         return Response(
             {
                 "detail": (
-                    "Too many requests. Try again in 5 minutes."
+                    "تعداد درخواست‌های شما بیش از حد مجاز است. "
+                    "لطفاً ۵ دقیقه دیگر دوباره تلاش کنید."
                 )
             },
             status=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -294,7 +388,7 @@ class SessionLogoutView(APIView):
         request._request.session.flush()
 
         return Response({
-            "detail": "Logged out successfully."
+            "detail": "خروج از حساب کاربری با موفقیت انجام شد."
         })
 
 
@@ -315,7 +409,7 @@ class ForgotPasswordView(APIView):
         ):
             return Response(
                 {
-                    "email": "A valid email is required."
+                    "email": "لطفاً یک ایمیل معتبر وارد کنید."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -396,19 +490,24 @@ class ForgotPasswordView(APIView):
                 finally:
                     cache.delete(user_lock_key)
 
-                reset_url = request.build_absolute_uri(
-                    f"/accounts/reset-password/?token={token}"
-                )
+                frontend_reset_url = getattr(
+                    settings,
+                    "PASSWORD_RESET_FRONTEND_URL",
+                    "http://localhost:5000/reset-password",
+                ).rstrip("/")
+                reset_url = f"{frontend_reset_url}?token={token}"
 
                 try:
                     send_mail(
                         subject=(
-                            "Freelance Marketplace password reset"
+                            "بازیابی رمز عبور - بازار کار فریلنسری"
                         ),
                         message=(
-                            "Use this one-time link within "
-                            "15 minutes to reset your password:\n"
-                            f"{reset_url}"
+                            "برای تغییر رمز عبور خود، حداکثر تا "
+                            "۱۵ دقیقه آینده از لینک زیر استفاده کنید:\n"
+                            f"{reset_url}\n\n"
+                            "اگر شما درخواست بازیابی رمز عبور نداده‌اید، "
+                            "این ایمیل را نادیده بگیرید."
                         ),
                         from_email=getattr(
                             settings,
@@ -423,7 +522,7 @@ class ForgotPasswordView(APIView):
                     # Do not expose email delivery errors
                     # or account information to the client.
                     logger.exception(
-                        "Password reset email could not be sent."
+                        "ارسال ایمیل بازیابی رمز عبور ناموفق بود."
                     )
 
                     # Invalidate the token if email delivery failed.
@@ -444,8 +543,8 @@ class ForgotPasswordView(APIView):
         return Response(
             {
                 "detail": (
-                    "If the email is registered, "
-                    "a reset link has been sent."
+                    "در صورت ثبت بودن این ایمیل در سامانه، "
+                    "لینک بازیابی رمز عبور برای شما ارسال خواهد شد."
                 )
             },
             status=status.HTTP_200_OK,
@@ -478,8 +577,7 @@ class ResetPasswordView(APIView):
             return Response(
                 {
                     "detail": (
-                        "Token, password and confirmation "
-                        "are required."
+                        "توکن، رمز عبور و تکرار رمز عبور الزامی هستند."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -489,7 +587,7 @@ class ResetPasswordView(APIView):
             return Response(
                 {
                     "confirm_password": (
-                        "Passwords do not match."
+                        "رمز عبور و تکرار آن مطابقت ندارند."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -533,8 +631,6 @@ class ResetPasswordView(APIView):
             user_id
         )
 
-        # Only one reset/issuance operation can run
-        # for a user at a time.
         if not cache.add(
             user_lock_key,
             True,
@@ -543,8 +639,6 @@ class ResetPasswordView(APIView):
             return _invalid_reset_token_response()
 
         try:
-            # Recheck the token after acquiring the lock.
-            # A newer reset request may have invalidated it.
             current_token_hash = cache.get(
                 user_token_key
             )
@@ -559,7 +653,6 @@ class ResetPasswordView(APIView):
             ):
                 return _invalid_reset_token_response()
 
-            # Claim the token to prevent reuse.
             if not cache.add(
                 used_key,
                 True,
@@ -568,7 +661,7 @@ class ResetPasswordView(APIView):
                 return Response(
                     {
                         "token": (
-                            "This reset link has already been used."
+                            "این لینک بازیابی قبلاً استفاده شده است."
                         )
                     },
                     status=status.HTTP_400_BAD_REQUEST,
@@ -601,13 +694,9 @@ class ResetPasswordView(APIView):
                 return _invalid_reset_token_response()
 
             except Exception:
-                # Database failure: preserve the token
-                # so the user can retry.
                 cache.delete(used_key)
                 raise
 
-            # Successful password reset:
-            # invalidate all reset-link state for this user.
             _invalidate_user_reset_token(
                 user_id
             )
@@ -615,7 +704,7 @@ class ResetPasswordView(APIView):
             return Response(
                 {
                     "detail": (
-                        "Password reset successful."
+                        "رمز عبور شما با موفقیت تغییر کرد."
                     )
                 },
                 status=status.HTTP_200_OK,

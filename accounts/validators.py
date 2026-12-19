@@ -17,20 +17,20 @@ def validate_username(value):
 
     if not re.fullmatch(r"[A-Za-z0-9]+", username):
         raise ValidationError(
-            "Username can only contain English letters and numbers."
+            "نام کاربری فقط می‌تواند شامل حروف انگلیسی و اعداد باشد."
         )
 
 
 def validate_role(value):
     """
-    User role must be client or freelancer.
+    User role may be client, freelancer, or both.
     Role validation is case-insensitive.
     """
-    allowed_roles = {"client", "freelancer"}
+    allowed_roles = {"client", "freelancer", "both"}
 
     if value.strip().lower() not in allowed_roles:
         raise ValidationError(
-            "Role must be either client or freelancer."
+            "نقش انتخاب‌شده معتبر نیست. نقش باید کارفرما، فریلنسر یا هر دو باشد."
         )
 
 
@@ -41,11 +41,13 @@ def validate_password_byte_length(value):
     try:
         password_bytes = value.encode("utf-8")
     except (AttributeError, UnicodeEncodeError):
-        raise ValidationError("Password contains invalid characters.")
+        raise ValidationError(
+            "رمز عبور شامل نویسه‌های نامعتبر است."
+        )
 
     if len(password_bytes) > BCRYPT_MAX_PASSWORD_BYTES:
         raise ValidationError(
-            "Password cannot exceed 72 bytes when encoded as UTF-8."
+            "طول رمز عبور پس از تبدیل به UTF-8 نباید بیشتر از ۷۲ بایت باشد."
         )
 
 
@@ -63,10 +65,10 @@ def validate_skills(skills):
     """
     if not isinstance(skills, (list, tuple)):
         raise ValidationError(
-            "Skills must be provided as a list."
+            "مهارت‌ها باید به‌صورت یک فهرست ارسال شوند."
         )
 
     if len(skills) > 15:
         raise ValidationError(
-            "A freelancer cannot select more than 15 skills."
+            "هر فریلنسر حداکثر می‌تواند ۱۵ مهارت انتخاب کند."
         )

@@ -6,6 +6,7 @@ from marketplace.views import (
     DecideProposalView,
     MyProjectsView,
     MyProposalsView,
+    ProjectAutocompleteView,
     ProjectDetailView,
     ProjectListCreateView,
     PublishProjectView,
@@ -16,6 +17,7 @@ from marketplace.views import (
 )
 
 from marketplace.workspace_views import (
+    ProjectWorkspaceDetailView,
     ProjectMessagesView,
     MarkProjectMessagesReadView,
     ProjectSubmissionsView,
@@ -46,6 +48,12 @@ urlpatterns = [
         "projects/",
         ProjectListCreateView.as_view(),
         name="project-list-create",
+    ),
+
+    path(
+        "projects/autocomplete/",
+        ProjectAutocompleteView.as_view(),
+        name="project-autocomplete",
     ),
 
     path(
@@ -96,6 +104,16 @@ urlpatterns = [
         name="user-profile",
     ),
 
+
+    # =================================================
+    # PROJECT WORKSPACE
+    # =================================================
+
+    path(
+        "projects/<int:project_id>/workspace/",
+        ProjectWorkspaceDetailView.as_view(),
+        name="project-workspace-detail",
+    ),
 
     # =================================================
     # 1. MESSAGES

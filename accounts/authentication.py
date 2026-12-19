@@ -30,7 +30,7 @@ class MarketplaceSessionAuthentication(BaseAuthentication):
         except User.DoesNotExist:
             session.flush()
             raise AuthenticationFailed(
-                "Your session is no longer valid."
+                "نشست کاربری شما معتبر نیست. لطفاً دوباره وارد شوید."
             )
 
         stored_password_version = session.get(
@@ -50,7 +50,7 @@ class MarketplaceSessionAuthentication(BaseAuthentication):
         ):
             session.flush()
             raise AuthenticationFailed(
-                "Your session is no longer valid."
+                "نشست کاربری شما معتبر نیست. لطفاً دوباره وارد شوید."
             )
 
         if django_request.method not in (
@@ -71,7 +71,7 @@ class MarketplaceSessionAuthentication(BaseAuthentication):
 
             if reason:
                 raise PermissionDenied(
-                    f"CSRF Failed: {reason}"
+                    "اعتبارسنجی امنیتی درخواست ناموفق بود. لطفاً صفحه را تازه‌سازی کرده و دوباره تلاش کنید."
                 )
 
         return user, None

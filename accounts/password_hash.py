@@ -10,13 +10,13 @@ def hash_password(user_password: str) -> str:
     """
 
     if not isinstance(user_password, str):
-        raise ValueError("Password must be a string.")
+        raise ValueError("رمز عبور باید به‌صورت متن وارد شود.")
 
     password_bytes = user_password.encode("utf-8")
 
     if len(password_bytes) > 72:
         raise ValueError(
-            "Password cannot exceed 72 UTF-8 bytes."
+            "طول رمز عبور نباید بیشتر از ۷۲ بایت باشد."
         )
 
     hashed_password = bcrypt.hashpw(
