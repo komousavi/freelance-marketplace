@@ -2,6 +2,8 @@
 from django.db import models
 from django.db.models import Q
 
+from accounts.models import FreelancerProfile
+
 from accounts.models import (
     User,
     ClientProfile,
@@ -524,3 +526,46 @@ class Review(models.Model):
 
     def __str__(self):
         return f"Review {self.review_id} - Rating {self.rating}"
+
+
+class PortfolioItem(models.Model):
+    portfolio_id = models.AutoField(
+        primary_key=True,
+        db_column="portfolio_id",
+    )
+
+    freelancer = models.ForeignKey(
+        FreelancerProfile,
+        on_delete=models.CASCADE,
+        db_column="freelancer_id",
+        related_name="portfolio_items",
+    )
+
+    title = models.CharField(max_length=200)
+
+    description = models.TextField(
+        null=True,
+        blank=True,
+    )
+
+    project_url = models.TextField(
+        null=True,
+        blank=True,
+    )
+
+    image_url = models.TextField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        managed = False
+        db_table = "portfolio_item"
+        ordering = ["-created_at", "-portfolio_id"]
+
+    def __str__(self):
+        return self.title

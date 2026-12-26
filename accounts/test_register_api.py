@@ -80,6 +80,13 @@ class RegisterSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("email", serializer.errors)
 
+    def test_serializer_accepts_both_marketplace_roles(self):
+        data = self.get_valid_data()
+        data["role"] = "both"
+        serializer = RegisterSerializer(data=data)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["role"], "both")
+
     def test_serializer_rejects_invalid_role(self):
         data = self.get_valid_data()
         data["role"] = "admin"
@@ -107,6 +114,13 @@ class RegisterSerializerTests(TestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertIn("password", serializer.errors)
+
+    def test_serializer_allows_optional_phone_number(self):
+        data = self.get_valid_data()
+        data.pop("phonenumber")
+        serializer = RegisterSerializer(data=data)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["phonenumber"], "")
 
     def test_serializer_rejects_missing_required_fields(self):
         data = self.get_valid_data()
@@ -196,7 +210,7 @@ class RegisterAPITests(TestCase):
 
         self.assertEqual(
             response.data["detail"],
-            "Registration successful."
+            "ثبت‌نام با موفقیت انجام شد."
         )
 
         self.assertEqual(response.data["user"]["user_id"], 42)
@@ -219,6 +233,25 @@ class RegisterAPITests(TestCase):
 
         mocks["freelancer_create"].assert_called_once()
         mocks["client_create"].assert_not_called()
+
+    def test_register_creates_both_profiles_for_dual_role_account(self):
+        data = self.get_valid_data()
+        data["role"] = "both"
+        with self.registration_mocks() as mocks:
+            response = self.post_register(data)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["user"]["role"], "both")
+        self.assertEqual(len(response.data["user"]["roles"]), 2)
+        mocks["client_create"].assert_called_once()
+        mocks["freelancer_create"].assert_called_once()
+        insert_calls = [
+            call
+            for call in mocks["cursor"].execute.call_args_list
+            if "INSERT INTO user_roles" in call.args[0]
+        ]
+
+        self.assertEqual(len(insert_calls), 2)
 
     def test_register_hashes_password_before_saving(self):
         with self.registration_mocks() as mocks:

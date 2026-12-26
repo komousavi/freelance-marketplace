@@ -16,6 +16,12 @@ from marketplace.views import (
     WithdrawProposalView,
 )
 
+from marketplace.portfolio_views import (
+    FreelancerPortfolioListView,
+    PortfolioCreateView,
+    PortfolioItemDetailView,
+)
+
 from marketplace.workspace_views import (
     ProjectWorkspaceDetailView,
     ProjectMessagesView,
@@ -157,6 +163,24 @@ urlpatterns = [
         "projects/<int:project_id>/reviews/",
         ProjectReviewsView.as_view(),
         name="project-reviews",
+    ),
+
+    path(
+        "portfolio/",
+        PortfolioCreateView.as_view(),
+        name="portfolio-create",
+    ),
+
+    path(
+        "portfolio/<int:freelancer_id>/",
+        FreelancerPortfolioListView.as_view(),
+        name="freelancer-portfolio-list",
+    ),
+
+    path(
+        "portfolio/items/<int:portfolio_id>/",
+        PortfolioItemDetailView.as_view(),
+        name="portfolio-item-detail",
     ),
 
 ]

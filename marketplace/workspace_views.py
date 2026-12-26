@@ -635,8 +635,17 @@ class SubmissionDecisionView(WorkspaceAPIView):
 
                 if action == "approve":
 
+                    from hiring.models import Contract
+
                     submission.status = Submission.Status.APPROVED
                     project.status = Project.Status.COMPLETED
+
+                    Contract.objects.filter(
+                        project=project,
+                        status=Contract.Status.ACTIVE,
+                    ).update(
+                        status=Contract.Status.COMPLETED
+                    )
 
                 else:
 

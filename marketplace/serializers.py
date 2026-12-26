@@ -6,6 +6,7 @@ from accounts.models import User
 from accounts.permissions import has_role
 from marketplace.models import (
     Category,
+    FreelancerSkill,
     Project,
     Proposal,
     Skill,
@@ -338,31 +339,43 @@ class ReceivedProposalSerializer(serializers.ModelSerializer):
         }
 
 
+
 class ProfileUpdateSerializer(serializers.Serializer):
     first_name = serializers.CharField(
         max_length=100,
-        required=False
+        required=False,
     )
-
     last_name = serializers.CharField(
         max_length=100,
-        required=False
+        required=False,
     )
-
     email = serializers.EmailField(
         max_length=255,
-        required=False
+        required=False,
     )
 
+    # اطلاعات پروفایل فریلنسر
     headline = serializers.CharField(
         max_length=200,
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
-
     bio = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
+    )
+    location = serializers.CharField(
+        max_length=100,
+        required=False,
+        allow_blank=True,
+    )
+    education = serializers.CharField(
+        required=False,
+        allow_blank=True,
+    )
+    certificates = serializers.CharField(
+        required=False,
+        allow_blank=True,
     )
 
     skills = serializers.ListField(
@@ -371,28 +384,49 @@ class ProfileUpdateSerializer(serializers.Serializer):
         max_length=15,
     )
 
+    skill_proficiencies = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        max_length=15,
+    )
+
+    # اطلاعات پروفایل کارفرما
     company_name = serializers.CharField(
         max_length=100,
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
-
     company_description = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
     )
 
     def validate(self, attrs):
         user = self.context["user"]
         active_role = self.context.get("active_role")
 
-        freelancer_fields = {"headline", "bio", "skills"}
-        client_fields = {"company_name", "company_description"}
+        freelancer_fields = {
+            "headline",
+            "bio",
+            "location",
+            "education",
+            "certificates",
+            "skills",
+            "skill_proficiencies",
+        }
+
+        client_fields = {
+            "company_name",
+            "company_description",
+        }
 
         if freelancer_fields.intersection(attrs):
             if active_role != "freelancer":
                 raise serializers.ValidationError({
-                    "detail": "برای ویرایش اطلاعات پروفایل فریلنسری، باید نقش فعال شما فریلنسر باشد."
+                    "detail": (
+                        "برای ویرایش اطلاعات پروفایل فریلنسری، "
+                        "باید نقش فعال شما فریلنسر باشد."
+                    )
                 })
 
             if not has_role(user, "Freelancer"):
@@ -403,12 +437,40 @@ class ProfileUpdateSerializer(serializers.Serializer):
         if client_fields.intersection(attrs):
             if active_role != "client":
                 raise serializers.ValidationError({
-                    "detail": "برای ویرایش اطلاعات شرکت، باید نقش فعال شما کارفرما باشد."
+                    "detail": (
+                        "برای ویرایش اطلاعات شرکت، "
+                        "باید نقش فعال شما کارفرما باشد."
+                    )
                 })
 
             if not has_role(user, "Client"):
                 raise serializers.ValidationError({
                     "detail": "حساب شما نقش کارفرما ندارد."
+                })
+
+        # سطح مهارت بدون ارسال فهرست مهارت‌ها پذیرفته نمی‌شود.
+        if "skill_proficiencies" in attrs and "skills" not in attrs:
+            raise serializers.ValidationError({
+                "skill_proficiencies": (
+                    "برای تعیین سطح مهارت‌ها، "
+                    "ارسال فهرست skills نیز الزامی است."
+                )
+            })
+
+        if "skills" in attrs and "skill_proficiencies" in attrs:
+            skill_ids = set(attrs["skills"])
+            proficiency_ids = {
+                item["skill_id"]
+                for item in attrs["skill_proficiencies"]
+                if "skill_id" in item
+            }
+
+            if skill_ids != proficiency_ids:
+                raise serializers.ValidationError({
+                    "skill_proficiencies": (
+                        "شناسه مهارت‌ها در skills و "
+                        "skill_proficiencies باید یکسان باشد."
+                    )
                 })
 
         return attrs
@@ -439,7 +501,60 @@ class ProfileUpdateSerializer(serializers.Serializer):
 
         if found != set(values):
             raise serializers.ValidationError(
-                "یک یا چند مورد از مهارت‌های انتخاب‌شده در سامانه وجود ندارند."
+                "یک یا چند مهارت انتخاب‌شده در سامانه وجود ندارند."
+            )
+
+        return values
+
+    def validate_skill_proficiencies(self, values):
+        allowed_levels = {
+            choice[0]
+            for choice in FreelancerSkill.Proficiency.choices
+        }
+
+        seen_skill_ids = set()
+
+        for item in values:
+            if set(item.keys()) != {
+                "skill_id",
+                "proficiency_level",
+            }:
+                raise serializers.ValidationError(
+                    "هر سطح مهارت باید شامل skill_id و proficiency_level باشد."
+                )
+
+            skill_id = item["skill_id"]
+
+            if (
+                not isinstance(skill_id, int)
+                or isinstance(skill_id, bool)
+                or skill_id < 1
+            ):
+                raise serializers.ValidationError(
+                    "شناسه مهارت باید یک عدد صحیح مثبت باشد."
+                )
+
+            if skill_id in seen_skill_ids:
+                raise serializers.ValidationError(
+                    "برای یک مهارت نمی‌توان چند سطح متفاوت ارسال کرد."
+                )
+
+            seen_skill_ids.add(skill_id)
+
+            if item["proficiency_level"] not in allowed_levels:
+                raise serializers.ValidationError(
+                    "سطح مهارت ارسال‌شده معتبر نیست."
+                )
+
+        found = set(
+            Skill.objects.filter(
+                skill_id__in=seen_skill_ids
+            ).values_list("skill_id", flat=True)
+        )
+
+        if found != seen_skill_ids:
+            raise serializers.ValidationError(
+                "یک یا چند مهارت انتخاب‌شده در سامانه وجود ندارند."
             )
 
         return values

@@ -2,7 +2,7 @@
 import hashlib
 
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, MagicMock, patch
 
 from django.conf import settings
 from django.core.cache import cache
@@ -34,6 +34,54 @@ class SessionLoginAPITests(TestCase):
             account_status="Active",
             password_hash="stored-hash",
         )
+
+    def mock_login_database(self, user, roles, requested_role):
+        locked_user_manager = Mock()
+        locked_user_manager.filter.return_value.first.return_value = user
+
+        role_name = (
+            "Client" if requested_role == "client"
+            else "Freelancer"
+        )
+
+        role_object = SimpleNamespace(
+            role_id=2,
+            role_name=role_name,
+        )
+
+        role_manager = Mock()
+        role_manager.filter.return_value.first.return_value = role_object
+
+        normalized_roles = {name.lower() for name in roles}
+
+        updated_roles = list(roles)
+
+        if requested_role not in normalized_roles:
+            updated_roles.append(role_name)
+
+        return {
+            "locked_user": patch(
+                "accounts.session_views.User.objects.select_for_update",
+                return_value=locked_user_manager,
+            ),
+            "roles": patch(
+                "accounts.session_views._user_roles",
+                side_effect=[roles, updated_roles],
+            ),
+            "role": patch(
+                "accounts.session_views.Role.objects.filter",
+                role_manager.filter,
+            ),
+            "client_profile": patch(
+                "accounts.session_views.ClientProfile.objects.get_or_create"
+            ),
+            "freelancer_profile": patch(
+                "accounts.session_views.FreelancerProfile.objects.get_or_create"
+            ),
+            "cursor": patch(
+                "accounts.session_views.connection.cursor"
+            ),
+        }
 
     def set_authenticated_session(self, user):
         session = self.client.session
@@ -112,6 +160,225 @@ class SessionLoginAPITests(TestCase):
         self.assertEqual(
             self.client.session["marketplace_password_version"],
             expected_version,
+        )
+
+    @patch("accounts.session_views.verify_password", return_value=True)
+    @patch("accounts.session_views.User.objects.filter")
+    def test_login_with_existing_client_role(
+        self,
+        filter_mock,
+        verify_mock,
+    ):
+        user = self.make_user()
+        filter_mock.return_value.first.return_value = user
+
+        patches = self.mock_login_database(
+            user,
+            ["Client"],
+            "client",
+        )
+
+        with (
+            patches["locked_user"],
+            patches["roles"],
+            patches["role"],
+            patches["client_profile"] as client_profile_mock,
+            patches["freelancer_profile"],
+            patches["cursor"],
+        ):
+            response = self.post_with_csrf(
+                "/accounts/login/",
+                {
+                    "email": "sara@example.com",
+                    "password": "StrongPass!123",
+                    "role": "client",
+                },
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["user"]["active_role"], "client")
+        self.assertEqual(response.data["user"]["roles"], ["Client"])
+        self.assertEqual(
+            self.client.session["marketplace_active_role"],
+            "client",
+        )
+
+        client_profile_mock.assert_called_once_with(
+            user_id=user.user_id
+        )
+
+    @patch("accounts.session_views.verify_password", return_value=True)
+    @patch("accounts.session_views.User.objects.filter")
+    def test_login_adds_freelancer_role_to_existing_client(
+        self,
+        filter_mock,
+        verify_mock,
+    ):
+        user = self.make_user()
+        filter_mock.return_value.first.return_value = user
+
+        patches = self.mock_login_database(
+            user,
+            ["Client"],
+            "freelancer",
+        )
+
+        with (
+            patches["locked_user"],
+            patches["roles"],
+            patches["role"],
+            patches["client_profile"],
+            patches["freelancer_profile"] as freelancer_profile_mock,
+            patches["cursor"] as cursor_mock,
+        ):
+            response = self.post_with_csrf(
+                "/accounts/login/",
+                {
+                    "email": "sara@example.com",
+                    "password": "StrongPass!123",
+                    "role": "freelancer",
+                },
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(
+            response.data["user"]["roles"],
+            ["Client", "Freelancer"],
+        )
+
+        self.assertEqual(
+            response.data["user"]["active_role"],
+            "freelancer",
+        )
+
+        self.assertEqual(
+            self.client.session["marketplace_active_role"],
+            "freelancer",
+        )
+
+        freelancer_profile_mock.assert_called_once_with(
+            user_id=user.user_id
+        )
+
+        cursor_mock.return_value.__enter__.return_value.execute.assert_called_once()
+
+    @patch(
+    "accounts.session_views._user_roles",
+    return_value=["Client", "Freelancer"],
+    )
+    @patch("accounts.session_views.verify_password", return_value=True)
+    @patch("accounts.session_views.User.objects.filter")
+    def test_dual_role_login_requires_role_selection(
+        self,
+        filter_mock,
+        verify_mock,
+        roles_mock,
+    ):
+        user = self.make_user()
+        filter_mock.return_value.first.return_value = user
+
+        locked_user_manager = Mock()
+        locked_user_manager.filter.return_value.first.return_value = user
+
+        with patch(
+            "accounts.session_views.User.objects.select_for_update",
+            return_value=locked_user_manager,
+        ):
+            response = self.post_with_csrf(
+                "/accounts/login/",
+                {
+                    "email": "sara@example.com",
+                    "password": "StrongPass!123",
+                },
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertIn("multiple marketplace roles", response.data["detail"])
+
+    @patch("accounts.session_views._user_roles")
+    @patch("accounts.session_views.verify_password", return_value=True)
+    @patch("accounts.session_views.User.objects.filter")
+    def test_admin_cannot_switch_to_marketplace_role(
+        self,
+        filter_mock,
+        verify_mock,
+        roles_mock,
+    ):
+        user = self.make_user()
+        filter_mock.return_value.first.return_value = user
+        roles_mock.return_value = ["Admin"]
+
+        locked_user_manager = Mock()
+        locked_user_manager.filter.return_value.first.return_value = user
+
+        with patch(
+            "accounts.session_views.User.objects.select_for_update",
+            return_value=locked_user_manager,
+        ):
+            response = self.post_with_csrf(
+                "/accounts/login/",
+                {
+                    "email": "sara@example.com",
+                    "password": "StrongPass!123",
+                    "role": "client",
+                },
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertEqual(
+            response.data["detail"],
+            "Admin accounts cannot switch marketplace roles.",
+        )
+
+        self.assertNotIn(
+            "marketplace_active_role",
+            self.client.session,
+        )
+
+    @patch(
+    "accounts.session_views._user_roles",
+    return_value=["Client"],
+    )
+    @patch("accounts.session_views.verify_password", return_value=True)
+    @patch("accounts.session_views.User.objects.filter")
+    def test_single_role_login_without_role_selection(
+        self,
+        filter_mock,
+        verify_mock,
+        roles_mock,
+    ):
+        user = self.make_user()
+        filter_mock.return_value.first.return_value = user
+
+        locked_user_manager = Mock()
+        locked_user_manager.filter.return_value.first.return_value = user
+
+        with patch(
+            "accounts.session_views.User.objects.select_for_update",
+            return_value=locked_user_manager,
+        ):
+            response = self.post_with_csrf(
+                "/accounts/login/",
+                {
+                    "email": "sara@example.com",
+                    "password": "StrongPass!123",
+                },
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["user"]["active_role"], "client")
+        self.assertEqual(
+            self.client.session["marketplace_active_role"],
+            "client",
         )
 
     @patch("accounts.session_views.verify_password", return_value=False)

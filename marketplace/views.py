@@ -459,10 +459,43 @@ class MyProposalsView(MarketplaceAPIView):
 
 
 class WithdrawProposalView(MarketplaceAPIView):
-    permission_classes = [IsMarketplaceAuthenticated, IsFreelancer, IsNotAdmin]
+
+    permission_classes = [
+        IsMarketplaceAuthenticated,
+        IsFreelancer,
+        IsNotAdmin,
+    ]
 
     def post(self, request, proposal_id):
+
+        from hiring.models import Offer
+
+        proposal_ref = Proposal.objects.filter(
+            proposal_id=proposal_id,
+            freelancer__user_id=request.user.user_id,
+        ).values(
+            "project_id"
+        ).first()
+
+        if proposal_ref is None:
+            return Response(
+                {"detail": "پیشنهاد موردنظر پیدا نشد."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
         with transaction.atomic():
+
+            # ترتیب قفل‌گذاری با فرآیند پذیرش Offer هماهنگ است.
+            project = Project.objects.select_for_update().filter(
+                project_id=proposal_ref["project_id"]
+            ).first()
+
+            if project is None:
+                return Response(
+                    {"detail": "پروژه موردنظر پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
             proposal = Proposal.objects.select_for_update().filter(
                 proposal_id=proposal_id,
                 freelancer__user_id=request.user.user_id,
@@ -471,103 +504,160 @@ class WithdrawProposalView(MarketplaceAPIView):
             if proposal is None:
                 return Response(
                     {"detail": "پیشنهاد موردنظر پیدا نشد."},
-                    status=status.HTTP_404_NOT_FOUND
+                    status=status.HTTP_404_NOT_FOUND,
                 )
 
             if proposal.status != Proposal.Status.PENDING:
                 return Response(
-                    {"detail": "فقط پیشنهادهای در انتظار بررسی قابل لغو هستند."},
-                    status=status.HTTP_409_CONFLICT
+                    {
+                        "detail": (
+                            "فقط پیشنهادهای در انتظار بررسی "
+                            "قابل لغو هستند."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
                 )
 
-            proposal.status = Proposal.Status.WITHDRAWN
-            proposal.save(update_fields=["status"])
+            now = timezone.now()
 
-        return Response({
-            "detail": "پیشنهاد با موفقیت لغو شد.",
-            "status": proposal.status
-        })
+            proposal.status = Proposal.Status.WITHDRAWN
+
+            proposal.save(
+                update_fields=["status"]
+            )
+
+            Offer.objects.filter(
+                proposal=proposal,
+                status=Offer.Status.PENDING,
+            ).update(
+                status=Offer.Status.EXPIRED,
+                responded_at=now,
+            )
+
+        return Response(
+            {
+                "detail": "پیشنهاد با موفقیت لغو شد.",
+                "status": proposal.status,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class DecideProposalView(MarketplaceAPIView):
-    permission_classes = [IsMarketplaceAuthenticated, IsClient, IsNotAdmin]
+
+    permission_classes = [
+        IsMarketplaceAuthenticated,
+        IsClient,
+        IsNotAdmin,
+    ]
 
     def post(self, request, proposal_id):
+
         action = request.data.get("action")
 
         if action not in ("accept", "reject"):
             return Response(
-                {"action": "عملیات باید پذیرش یا رد پیشنهاد باشد."},
-                status=status.HTTP_400_BAD_REQUEST
+                {
+                    "action": (
+                        "عملیات باید پذیرش یا رد پیشنهاد باشد."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # پذیرش مستقیم Proposal غیرفعال است.
+        # استخدام فقط از مسیر Offer انجام می‌شود.
+        if action == "accept":
+            return Response(
+                {
+                    "detail": (
+                        "پذیرش مستقیم پیشنهاد غیرفعال است. "
+                        "ابتدا برای فریلنسر Offer ارسال کنید "
+                        "تا پس از پذیرش آن قرارداد ایجاد شود."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        from hiring.models import Offer
+
         with transaction.atomic():
+
             proposal_ref = Proposal.objects.filter(
                 proposal_id=proposal_id
-            ).values("project_id").first()
+            ).values(
+                "project_id"
+            ).first()
 
             if proposal_ref is None:
                 return Response(
                     {"detail": "پیشنهاد موردنظر پیدا نشد."},
-                    status=status.HTTP_404_NOT_FOUND
+                    status=status.HTTP_404_NOT_FOUND,
                 )
 
-            project = Project.objects.select_for_update().get(
+            project = Project.objects.select_for_update().filter(
                 project_id=proposal_ref["project_id"]
-            )
+            ).first()
 
-            proposal = Proposal.objects.select_for_update().get(
+            if project is None:
+                return Response(
+                    {"detail": "پروژه موردنظر پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            proposal = Proposal.objects.select_for_update().filter(
                 proposal_id=proposal_id
-            )
+            ).first()
+
+            if proposal is None:
+                return Response(
+                    {"detail": "پیشنهاد موردنظر پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
 
             if project.client.user_id != request.user.user_id:
                 return Response(
                     {"detail": "شما مالک این پروژه نیستید."},
-                    status=status.HTTP_403_FORBIDDEN
+                    status=status.HTTP_403_FORBIDDEN,
                 )
 
             if proposal.status != Proposal.Status.PENDING:
                 return Response(
-                    {"detail": "فقط پیشنهادهای در انتظار بررسی قابل پذیرش یا رد هستند."},
-                    status=status.HTTP_409_CONFLICT
+                    {
+                        "detail": (
+                            "فقط پیشنهادهای در انتظار بررسی "
+                            "قابل رد هستند."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
                 )
 
-            if action == "accept":
-                if project.status != Project.Status.OPEN:
-                    return Response(
-                        {"detail": "این پروژه در وضعیت انتشار نیست."},
-                        status=status.HTTP_409_CONFLICT
-                    )
+            now = timezone.now()
 
-                proposal.status = Proposal.Status.ACCEPTED
-                proposal.save(update_fields=["status"])
+            proposal.status = Proposal.Status.REJECTED
 
-                Proposal.objects.filter(
-                    project=project,
-                    status=Proposal.Status.PENDING,
-                ).exclude(proposal_id=proposal.proposal_id).update(
-                    status=Proposal.Status.REJECTED
-                )
+            proposal.save(
+                update_fields=["status"]
+            )
 
-                project.status = Project.Status.IN_PROGRESS
-                project.updated_at = timezone.now()
-                project.save(update_fields=["status", "updated_at"])
+            # Offer معلق این پیشنهاد دیگر معتبر نیست.
+            Offer.objects.filter(
+                proposal=proposal,
+                status=Offer.Status.PENDING,
+            ).update(
+                status=Offer.Status.EXPIRED,
+                responded_at=now,
+            )
 
-            else:
-                proposal.status = Proposal.Status.REJECTED
-                proposal.save(update_fields=["status"])
-
-        action_message = (
-            "پذیرفته شد."
-            if action == "accept"
-            else "رد شد."
+        return Response(
+            {
+                "detail": "پیشنهاد با موفقیت رد شد.",
+                "proposal_status": proposal.status,
+                "project_status": project.status,
+            },
+            status=status.HTTP_200_OK,
         )
 
-        return Response({
-            "detail": f"پیشنهاد با موفقیت {action_message}",
-            "proposal_status": proposal.status,
-            "project_status": project.status
-        })
 
 
 class UserProfileView(MarketplaceAPIView):
@@ -575,26 +665,54 @@ class UserProfileView(MarketplaceAPIView):
 
     def get(self, request):
         user = request.user
+
         is_client = has_role(user, "Client")
         is_freelancer = has_role(user, "Freelancer")
         is_admin = has_role(user, "Admin")
 
         if not is_client and not is_freelancer:
             return Response(
-                {"detail": "حساب کاربری شما نقش معتبری برای استفاده از بازار کار ندارد."},
+                {
+                    "detail": (
+                        "حساب کاربری شما نقش معتبری "
+                        "برای استفاده از بازار کار ندارد."
+                    )
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        client = ClientProfile.objects.filter(user_id=user.user_id).first()
-        freelancer = FreelancerProfile.objects.filter(user_id=user.user_id).first()
+        client = ClientProfile.objects.filter(
+            user_id=user.user_id
+        ).first()
+
+        freelancer = FreelancerProfile.objects.filter(
+            user_id=user.user_id
+        ).first()
 
         skill_ids = []
+        skill_proficiencies = []
 
         if is_freelancer and freelancer is not None:
-            skill_ids = list(
-                FreelancerSkill.objects.filter(freelancer=freelancer)
-                .values_list("skill_id", flat=True)
+            freelancer_skills = (
+                FreelancerSkill.objects
+                .filter(freelancer=freelancer)
+                .select_related("skill")
+                .order_by("skill_id")
             )
+
+            skill_ids = [
+                item.skill_id
+                for item in freelancer_skills
+            ]
+
+            skill_proficiencies = [
+                {
+                    "skill_id": item.skill_id,
+                    "skill_name": item.skill.skill_name,
+                    "proficiency_level": item.proficiency_level,
+                }
+                for item in freelancer_skills
+            ]
 
         received_reviews = user.received_reviews.all()
 
@@ -614,17 +732,31 @@ class UserProfileView(MarketplaceAPIView):
             "role": active_role,
             "active_role": active_role,
             "roles": [
-                role for role, enabled in (
+                role
+                for role, enabled in (
                     ("client", is_client),
                     ("freelancer", is_freelancer),
                     ("admin", is_admin),
-                ) if enabled
+                )
+                if enabled
             ],
+
+            # اطلاعات فریلنسر
             "headline": freelancer.headline if freelancer else None,
             "bio": freelancer.bio if freelancer else None,
+            "location": freelancer.location if freelancer else None,
+            "education": freelancer.education if freelancer else None,
+            "certificates": (
+                freelancer.certificates if freelancer else None
+            ),
             "skills": skill_ids,
+            "skill_proficiencies": skill_proficiencies,
+
+            # اطلاعات کارفرما
             "company_name": client.company_name if client else None,
             "company_description": client.description if client else None,
+
+            # امتیازها و نظرات
             "average_rating": rating_summary["average_rating"],
             "review_count": rating_summary["review_count"],
             "reviews": [
@@ -635,7 +767,10 @@ class UserProfileView(MarketplaceAPIView):
                     "comment": review.comment,
                     "created_at": review.created_at,
                 }
-                for review in received_reviews.select_related("reviewer", "project")[:20]
+                for review in received_reviews.select_related(
+                    "reviewer",
+                    "project",
+                )[:20]
             ],
         })
 
@@ -650,29 +785,60 @@ class UserProfileView(MarketplaceAPIView):
         )
 
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         data = serializer.validated_data
         user = request.user
 
-        if any(field in data for field in ("headline", "bio", "skills")):
-            if not FreelancerProfile.objects.filter(user_id=user.user_id).exists():
+        freelancer_fields = {
+            "headline",
+            "bio",
+            "location",
+            "education",
+            "certificates",
+            "skills",
+            "skill_proficiencies",
+        }
+
+        client_fields = {
+            "company_name",
+            "company_description",
+        }
+
+        if freelancer_fields.intersection(data):
+            if not FreelancerProfile.objects.filter(
+                user_id=user.user_id
+            ).exists():
                 return Response(
                     {"detail": "پروفایل فریلنسر پیدا نشد."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-        if any(field in data for field in ("company_name", "company_description")):
-            if not ClientProfile.objects.filter(user_id=user.user_id).exists():
+        if client_fields.intersection(data):
+            if not ClientProfile.objects.filter(
+                user_id=user.user_id
+            ).exists():
                 return Response(
                     {"detail": "پروفایل کارفرما پیدا نشد."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
         with transaction.atomic():
-            user_fields = ("first_name", "last_name", "email")
+
+            # به‌روزرسانی اطلاعات عمومی کاربر
+            user_fields = (
+                "first_name",
+                "last_name",
+                "email",
+            )
+
             changed_user_fields = [
-                field for field in user_fields if field in data
+                field
+                for field in user_fields
+                if field in data
             ]
 
             if changed_user_fields:
@@ -680,23 +846,50 @@ class UserProfileView(MarketplaceAPIView):
                     setattr(user, field, data[field])
 
                 user.last_updated_at = timezone.now()
-                user.save(update_fields=changed_user_fields + ["last_updated_at"])
 
-            if any(field in data for field in ("headline", "bio", "skills")):
-                freelancer = FreelancerProfile.objects.get(user_id=user.user_id)
+                user.save(
+                    update_fields=(
+                        changed_user_fields + ["last_updated_at"]
+                    )
+                )
 
-                freelancer_fields = [
-                    field for field in ("headline", "bio") if field in data
+            # به‌روزرسانی پروفایل فریلنسر
+            if freelancer_fields.intersection(data):
+                freelancer = FreelancerProfile.objects.get(
+                    user_id=user.user_id
+                )
+
+                profile_fields = (
+                    "headline",
+                    "bio",
+                    "location",
+                    "education",
+                    "certificates",
+                )
+
+                changed_profile_fields = [
+                    field
+                    for field in profile_fields
+                    if field in data
                 ]
 
-                for field in freelancer_fields:
+                for field in changed_profile_fields:
                     setattr(freelancer, field, data[field])
 
-                if freelancer_fields:
-                    freelancer.save(update_fields=freelancer_fields)
+                if changed_profile_fields:
+                    freelancer.save(
+                        update_fields=changed_profile_fields
+                    )
 
+                # به‌روزرسانی مهارت‌ها
                 if "skills" in data:
-                    skill_ids = data["skills"]
+                    proficiency_map = {}
+
+                    if "skill_proficiencies" in data:
+                        proficiency_map = {
+                            item["skill_id"]: item["proficiency_level"]
+                            for item in data["skill_proficiencies"]
+                        }
 
                     FreelancerSkill.objects.filter(
                         freelancer=freelancer
@@ -706,28 +899,31 @@ class UserProfileView(MarketplaceAPIView):
                         FreelancerSkill(
                             freelancer=freelancer,
                             skill_id=skill_id,
-                            proficiency_level=FreelancerSkill.Proficiency.INTERMEDIATE,
+                            proficiency_level=proficiency_map.get(
+                                skill_id,
+                                FreelancerSkill.Proficiency.INTERMEDIATE,
+                            ),
                         )
-                        for skill_id in skill_ids
+                        for skill_id in data["skills"]
                     ])
 
-            if any(field in data for field in ("company_name", "company_description")):
-                client = ClientProfile.objects.get(user_id=user.user_id)
-
-                if "company_name" in data:
-                    client.company_name = data["company_name"]
-
-                if "company_description" in data:
-                    client.description = data["company_description"]
+            # به‌روزرسانی پروفایل کارفرما
+            if client_fields.intersection(data):
+                client = ClientProfile.objects.get(
+                    user_id=user.user_id
+                )
 
                 update_fields = []
 
                 if "company_name" in data:
+                    client.company_name = data["company_name"]
                     update_fields.append("company_name")
 
                 if "company_description" in data:
+                    client.description = data["company_description"]
                     update_fields.append("description")
 
-                client.save(update_fields=update_fields)
+                if update_fields:
+                    client.save(update_fields=update_fields)
 
         return self.get(request)

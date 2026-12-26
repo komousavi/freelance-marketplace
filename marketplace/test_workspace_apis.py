@@ -6,6 +6,10 @@ from unittest.mock import patch
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from datetime import timedelta
+
+from hiring.models import Offer, Contract
+
 from accounts.models import User, ClientProfile, FreelancerProfile
 from marketplace.models import (
     Project,
@@ -1138,4 +1142,133 @@ class WorkspaceAPITests(TestCase):
         self.assertEqual(
             response.status_code,
             status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_workspace_detail_is_available_to_members_only(self):
+        url = reverse(
+            "project-workspace-detail",
+            kwargs={"project_id": self.project.project_id},
+        )
+
+        self.authenticate(self.client_user)
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["project"]["project_id"], self.project.project_id)
+        self.assertEqual(response.data["current_user_role"], "client")
+
+        self.authenticate(self.outsider_user)
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+    def test_freelancer_with_proposal_can_view_project_after_open_state(self):
+        url = reverse(
+            "project-detail",
+            kwargs={"project_id": self.project.project_id},
+        )
+
+        self.authenticate(self.freelancer_user)
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.authenticate(self.outsider_user)
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+    def test_pending_proposal_can_be_withdrawn_only_once(self):
+        outsider_profile = FreelancerProfile.objects.create(
+            user=self.outsider_user,
+            certificates="",
+            bio="Another freelancer",
+            location="Test City",
+            education="",
+            headline="Designer",
+        )
+        pending = Proposal.objects.create(
+            project=self.project,
+            freelancer=outsider_profile,
+            cover_letter="Pending offer",
+            proposed_price="200.00",
+            proposed_hourly_price=None,
+            status=Proposal.Status.PENDING,
+            estimated_days=5,
+            submitted_at=timezone.now(),
+        )
+        url = reverse("withdraw-proposal", kwargs={"proposal_id": pending.proposal_id})
+        self.authenticate(self.outsider_user)
+
+        session = self.api.session
+        session["marketplace_active_role"] = "freelancer"
+        session.save()
+
+        with patch("accounts.permissions.has_role", return_value=True):
+            response = self.api.post(url, {}, format="json")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            pending.refresh_from_db()
+            self.assertEqual(pending.status, Proposal.Status.WITHDRAWN)
+
+            response = self.api.post(url, {}, format="json")
+            self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+
+    def test_approving_submission_completes_active_contract(self):
+        offer = Offer.objects.create(
+            proposal=self.proposal,
+            project=self.project,
+            client=self.client_user,
+            freelancer=self.freelancer_user,
+            pricing_type=Offer.PricingType.FIXED,
+            amount="300.00",
+            estimated_days=10,
+            contract_terms="Complete the project.",
+            status=Offer.Status.ACCEPTED,
+        )
+
+        contract = Contract.objects.create(
+            project=self.project,
+            proposal=self.proposal,
+            offer=offer,
+            pricing_type=offer.pricing_type,
+            price=offer.amount,
+            start_date=timezone.localdate(),
+            end_date=timezone.localdate() + timedelta(days=10),
+            status=Contract.Status.ACTIVE,
+            contract_terms=offer.contract_terms,
+        )
+
+        submission = self.create_submission()
+
+        self.project.status = Project.Status.SUBMITTED
+        self.project.save(update_fields=["status"])
+
+        self.authenticate(self.client_user)
+
+        response = self.api.post(
+            self.decision_url(submission),
+            {"action": "approve"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        submission.refresh_from_db()
+        self.project.refresh_from_db()
+        contract.refresh_from_db()
+
+        self.assertEqual(
+            submission.status,
+            Submission.Status.APPROVED,
+        )
+
+        self.assertEqual(
+            self.project.status,
+            Project.Status.COMPLETED,
+        )
+
+        self.assertEqual(
+            contract.status,
+            Contract.Status.COMPLETED,
         )
